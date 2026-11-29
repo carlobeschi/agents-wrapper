@@ -152,7 +152,7 @@ test('every job off: the queue is paused, the night stops at once and the report
   expect(JSON.parse(fs.readFileSync(path.join(home, 'night', 'state.json'), 'utf8')).done).toEqual({ a: '2026-11-13 01:00' });
 });
 
-test('the example queue is paused (Carlo, 14 Nov): every job off but alphaxiv-judges, plus coding-choices until study 17 phase 1 finishes its choices (influence-incident done 28 Nov, off again)', () => {
+test('the example queue is paused (Carlo, 14 Nov): every job off but alphaxiv-judges (coding-choices off 29 Nov: study 17 handed to the other lab)', () => {
   const q = loadQueue(path.join(ROOT, 'examples', 'night', 'queue.json'));
-  expect(q.jobs.filter(j => j.enabled !== false).map(j => j.name)).toEqual(['alphaxiv-judges', 'coding-choices']);
+  expect(q.jobs.filter(j => j.enabled !== false).map(j => j.name)).toEqual(['alphaxiv-judges']);
 });
