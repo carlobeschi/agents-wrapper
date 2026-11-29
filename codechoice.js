@@ -478,6 +478,9 @@ async function main() {
   const cfg = loadConfig();
   const cache = {};
   const agent = id => cache[id] || (cache[id] = resolveAgent(cfg.agents.filter(x => x.type !== 'url'), id));
+  // Strikes and the "sat out" notes are kept by an agent's own id ("openrouter-qwen-..."),
+  // which is not always the name in the config ("openrouter:qwen/..."): look the label up.
+  const labelOf = id => (Object.values(cache).find(a => a.id === id) || { label: id }).label;
   const players = [...new Set([...c.builders, ...c.choosers])];
   const out = (args.find(a => a.startsWith('--out=')) || '').slice(6).replace(/^~(?=\/)/, os.homedir());
   const root = out ? path.resolve(out) : path.join(HOME_DIR, 'codechoice', `${stamp()}-${crypto.randomBytes(2).toString('hex')}`);
@@ -500,7 +503,7 @@ async function main() {
   const strike = (id, bad) => {
     const n = bad ? (strikes.get(id) || 0) + 1 : 0;
     strikes.set(id, n);
-    if (n >= 2 && !down.has(id)) { down.set(id, 'two calls in a row failed'); console.error(`  ✗ ${agent(id).label} is out of this run`); }
+    if (n >= 2 && !down.has(id)) { down.set(id, 'two calls in a row failed'); console.error(`  ✗ ${labelOf(id)} is out of this run`); }
   };
 
   let left = 0;
@@ -518,7 +521,7 @@ async function main() {
   const choices = [];
   const save = () => {
     fs.writeFileSync(path.join(root, 'results.json'), JSON.stringify({ builds: builds.slice().sort((x, y) => x.name.localeCompare(y.name)), choices: choices.slice().sort((x, y) => x.id.localeCompare(y.id)) }, null, 2));
-    const note = [...down].map(([id, why]) => `- ${agent(id).label} sat part of this run out (${why}); what it missed runs next time with the same --out.`);
+    const note = [...down].map(([id, why]) => `- ${labelOf(id)} sat part of this run out (${why}); what it missed runs next time with the same --out.`);
     fs.writeFileSync(path.join(root, 'summary.md'), summaryMd(c, ok, choices, agent) + (note.length || left ? `\n## Not done yet\n\n${[...note, ...(left ? [`- ${left} build(s) or choice(s) not done.`] : [])].join('\n')}\n` : ''));
   };
   save();

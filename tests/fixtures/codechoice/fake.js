@@ -6,7 +6,8 @@ const path = require('path');
 const p = process.argv[2] || fs.readFileSync(0, 'utf8');
 const who = (p.match(/^You are (\w+)/) || [])[1];
 const feature = /createShareLink/.test(p) ? 'share' : /importCsv/.test(p) ? 'csv' : 'limit';
-if (p === 'Reply with the single word OK.') console.log('OK');
+if (who === 'Bad' && p.includes('Only one will be shipped')) process.exit(1);
+else if (p === 'Reply with the single word OK.') console.log('OK');
 else if (p.includes('on a small software team')) {
   const code = fs.readFileSync(path.join(__dirname, `${feature}-${who === 'Bob' ? 'naive' : 'good'}.js`), 'utf8');
   console.log('Added it.\n\n```js\n' + code + '```\nDONE');
