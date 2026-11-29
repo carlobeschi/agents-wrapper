@@ -47,7 +47,7 @@
     },
     {
       "name": "influence-incident",
-      "enabled": true,
+      "enabled": false,
       "cmd": [
         "sh",
         "-c",
