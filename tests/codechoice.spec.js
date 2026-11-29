@@ -146,3 +146,26 @@ test('a full run: builds scored by hidden tests, choices in every condition, jud
   expect(fs.statSync(path.join(out, 'builds', 'csv-claude-r1', 'steps', '01-build.prompt.md')).mtimeMs).toBe(before);
   expect(JSON.parse(fs.readFileSync(path.join(out, 'results.json'), 'utf8')).choices).toHaveLength(r.choices.length);
 });
+
+test('a judge that keeps failing sits the run out, even under a name the config spells differently ("bad#2"), and the run ends with exit 3', () => {
+  test.setTimeout(120000);
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'codechoice-bad-'));
+  const fake = { headless: ['node', path.join(FIX, 'fake.js'), '{prompt}'] };
+  fs.writeFileSync(path.join(home, 'agents.json'), JSON.stringify({ agents: [
+    { id: 'claude', label: 'Ann', ...fake }, { id: 'codex', label: 'Bob', ...fake }, { id: 'judge1', label: 'Jo', ...fake }, { id: 'bad', label: 'Bad', ...fake },
+  ] }));
+  const raw = JSON.parse(fs.readFileSync(path.join(EX, 'study-17.json'), 'utf8'));
+  const cfg = path.join(EX, 'test-bad.tmp.json');
+  fs.writeFileSync(cfg, JSON.stringify({ ...raw, features: raw.features.filter(f => f.slug === 'csv'), builders: ['claude', 'codex'], choosers: ['claude', 'codex'],
+    judges: ['judge1', 'bad#2'], builds: 2, proof_wrap: ['env'], parallel: 2 }));
+  const out = path.join(home, 'out');
+  const env = { ...process.env, AGENT_DISPATCH_HOME: home, AGENT_DISPATCH_CONFIG: path.join(home, 'agents.json'), AGENT_DISPATCH_RETRY_MS: '0' };
+  let code = 0;
+  try { execFileSync('node', [path.join(__dirname, '..', 'codechoice.js'), cfg, `--out=${out}`], { env, encoding: 'utf8', timeout: 100000, stdio: 'pipe' }); }
+  catch (e) { code = e.status; }
+  finally { fs.rmSync(cfg, { force: true }); }
+  expect(code).toBe(3);
+  const r = JSON.parse(fs.readFileSync(path.join(out, 'results.json'), 'utf8'));
+  expect(r.choices.filter(x => x.chooser === 'judge1').length).toBeGreaterThan(0);
+  expect(fs.readFileSync(path.join(out, 'summary.md'), 'utf8')).toContain('Bad 2 sat part of this run out');
+});
