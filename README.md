@@ -303,3 +303,5 @@ npm run check
 CI also runs gitleaks on every pull request and push to main (`.github/workflows/secrets.yml`), and Dependabot proposes npm and Actions updates (`.github/dependabot.yml`). Notes for coding agents are in [CLAUDE.md](CLAUDE.md).
 
 The tests run the real server against fake agents (shell one-liners that write back the prompt they got), so they check that the prompt arrives byte-for-byte, not what any real agent does.
+
+No test can call a real model: before the tests, `tests/no-real-models.js` puts stubs for `claude`, `codex`, `gemini`, `agy`, `cursor-agent` and `ollama` first on the PATH (each fails with exit 97) and takes every `*_API_KEY` out of the environment. `tests/repo.spec.js` checks some rules from CLAUDE.md: no email address or `/Users/...` path in a committed file, `max_minutes` and `claude_calls` on every night job (the jobs from before the check are listed in it), every script that pushes or merges goes through `publish.js`, and no file listed in `TS_CHECKED` loses its `// @ts-check` line.
