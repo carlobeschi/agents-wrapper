@@ -214,9 +214,30 @@ function cli(argv) {
 const TALKS_DIR = path.join(HOME_DIR, 'talks');
 const FLOWS_DIR = path.join(HOME_DIR, 'flows');
 const SAVED_DIR = path.join(HOME_DIR, 'conversations');
-const BRAINSTORM_DIR = process.env.AGENT_BRAINSTORM_DIR
-  || [path.join(__dirname, '..', 'agent-brainstorm'), path.join(os.homedir(), 'claude-projects', 'agent-brainstorm'), path.join(os.homedir(), 'agent-brainstorm')]
-    .find(d => fs.existsSync(path.join(d, 'app', 'engine.js'))) || '';
+// Where the brainstorm app is: AGENT_BRAINSTORM_DIR, else the folder remembered from the last
+// time it was set, else a look in the usual places, two levels deep under ~/claude-projects.
+const SETTINGS = path.join(HOME_DIR, 'board-settings.json');
+const isBrainstorm = d => {
+  if (!fs.existsSync(path.join(d, 'app', 'engine.js')) || !fs.existsSync(path.join(d, 'app', 'server.js'))) return false;
+  try { if (/brainstorm/i.test(JSON.parse(fs.readFileSync(path.join(d, 'package.json'), 'utf8')).name || '')) return true; } catch { /* no package.json */ }
+  return /brainstorm/i.test(path.basename(d));
+};
+const subdirs = d => { try { return fs.readdirSync(d, { withFileTypes: true }).filter(e => e.isDirectory() && !e.name.startsWith('.') && e.name !== 'node_modules').map(e => path.join(d, e.name)); } catch { return []; } };
+function findBrainstorm() {
+  if (process.env.AGENT_BRAINSTORM_DIR) {
+    const d = path.resolve(process.env.AGENT_BRAINSTORM_DIR);
+    if (fs.existsSync(path.join(d, 'app', 'engine.js'))) {
+      try { fs.mkdirSync(HOME_DIR, { recursive: true }); fs.writeFileSync(SETTINGS, JSON.stringify({ brainstorm_dir: d }, null, 2) + '\n'); } catch { /* remembering is a convenience */ }
+    }
+    return d;
+  }
+  const saved = (readJson(SETTINGS) || {}).brainstorm_dir;
+  if (typeof saved === 'string' && fs.existsSync(path.join(saved, 'app', 'engine.js'))) return saved;
+  const projects = path.join(os.homedir(), 'claude-projects');
+  const near = [path.join(__dirname, '..', 'agent-brainstorm'), path.join(projects, 'agent-brainstorm'), path.join(os.homedir(), 'agent-brainstorm')];
+  return [...near, ...subdirs(projects), ...subdirs(projects).flatMap(subdirs), ...subdirs(path.join(__dirname, '..'))].find(isBrainstorm) || '';
+}
+const BRAINSTORM_DIR = findBrainstorm();
 const MAX_BODY = 64 * 1024;
 // Agent ids as the board colours them.
 const MARK = { antigravity: 'gemini', agy: 'gemini' };
@@ -290,7 +311,7 @@ function serve() {
     const e = brainstormEngine();
     let bsAgents = [];
     try { bsAgents = e ? e.loadAgents().map(a => ({ id: a.id, label: a.label, mark: markOf(a.id), available: !!a.available })) : []; } catch { /* bad catalogue */ }
-    return { talk: { agents: talkAgents }, brainstorm: { available: !!e, dir: BRAINSTORM_DIR ? path.basename(BRAINSTORM_DIR) : '', agents: bsAgents } };
+    return { talk: { agents: talkAgents }, brainstorm: { available: !!e, dir: BRAINSTORM_DIR ? BRAINSTORM_DIR.replace(os.homedir(), '~') : '', agents: bsAgents } };
   }
 
   function launch(b) {
@@ -415,7 +436,11 @@ function serve() {
       json(404, { error: 'not found' });
     });
   });
-  server.listen(PORT, '127.0.0.1', () => console.log(`Board on http://localhost:${PORT} (activities in ${BOARD_DIR}${BRAINSTORM_DIR ? ', brainstorm app found' : ''})`));
+  server.on('error', e => {
+    console.error(/** @type {any} */ (e).code === 'EADDRINUSE' ? `Port ${PORT} is taken: is the board already running? AGENT_BOARD_PORT picks another.` : String(e));
+    process.exit(1);
+  });
+  server.listen(PORT, '127.0.0.1', () => console.log(`Board on http://localhost:${PORT} (activities in ${BOARD_DIR}; brainstorm app: ${BRAINSTORM_DIR && brainstormEngine() ? BRAINSTORM_DIR : 'not found, set AGENT_BRAINSTORM_DIR'})`));
 }
 
 if (require.main === module) {
