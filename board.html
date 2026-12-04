@@ -626,13 +626,17 @@ async function loadPanel() {
     h('header', {}, h('h2', {}, c ? c.title : d.opener), h('button', { type: 'button', class: 'x', 'aria-label': l.close, onclick: closePanel }, '×')),
     c && c.agents.length ? h('div', { class: 'flow' }, h('span', { class: 'mode' }, T[lang].modes[c.mode]), flowSvg(c)) : null,
     d.canStop ? h('button', { type: 'button', class: 'stopbtn', onclick: async () => { try { await post('/api/stop', { id: panelId }); poll(); loadPanel(); } catch { /* shown on next poll */ } } }, l.stop) : null]);
+  const hadNeeds = panelParts['p-needs'];
   part('p-needs', d.needs || null, () => needsBox(d.needs));
+  // Something new is asked of the person: bring it into view.
+  const newNeeds = !!d.needs && panelParts['p-needs'] !== hadNeeds;
   const atBottom = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 30;
   part('p-body', d.items, () => d.items.length ? d.items.map(m => h('div', { class: 'msg' + (m.live ? ' live' : '') },
-    h('div', { class: 'who' }, m.who === 'you' ? h('span', { class: 'dot', style: 'border:1.5px solid var(--ink);background:#fff' }) : dotFor(m.who), m.who === 'you' ? l.you : m.label, m.role ? h('small', { class: 'role' }, l.roles[m.role] || m.role) : null),
+    h('div', { class: 'who' }, m.who === 'you' ? h('span', { class: 'dot', style: 'border:1.5px solid var(--ink);background:#fff' }) : dotFor(m.who), m.who === 'you' ? l.you : (NAMES[m.label] || m.label), m.role ? h('small', { class: 'role' }, l.roles[m.role] || m.role) : null),
     m.text ? h('p', {}, m.text) : null))
     : h('p', { class: 'none' }, c && c.source === 'file' ? (c.now || l.nothing) : l.nothing));
-  if (atBottom && !pane.contains(document.activeElement)) pane.scrollTop = pane.scrollHeight;
+  if (newNeeds) pane.scrollTop = 0;
+  else if (atBottom && !pane.contains(document.activeElement)) pane.scrollTop = pane.scrollHeight;
 }
 
 // What the work needs from the person, and the way to give it.

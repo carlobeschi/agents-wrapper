@@ -412,7 +412,7 @@ function serve() {
       return [200, { canStop: live && !['done', 'failed', 'stopped'].includes(S && S.phase), opener: card.title,
         needs: open.length || pick ? { questions: open, pick } : waits && !live ? { elsewhere: true } : null,
         items: [
-          ...qs.filter(q => q.answered).map(q => ({ who: markOf(q.agent), label: q.agent, role: 'asked', text: `${str(q.text, 600)}\n→ ${q.answer || '(decide yourself)'}` })),
+          ...qs.filter(q => q.answered).map(q => ({ who: markOf(q.agent), label: q.agent, role: 'asked', text: `${str(q.text, 600)}\n→ ${q.answer || '—'}` })),
           ...ideas.slice(0, 30).map(i => ({ who: markOf(i.agent || i.author || ''), label: (won.includes(i.id) ? '✓ ' : '') + str(i.title || i.idea || '', 120), text: str(i.what || i.text || '', 600) })),
         ] }];
     }
