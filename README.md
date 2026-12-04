@@ -171,6 +171,32 @@ If the Mac is asleep at 18:00, launchd runs it at the next wake.
 
 `node relay.js <relay.json>` runs one episode of a team puzzle for three agents (`agents`, `names`; Claude, Antigravity and Codex by default). The app sets the puzzle: five houses, each with a person, a colour and a pet, and a set of clues with one answer where no clue can be dropped (`seed` repeats a puzzle). The clues are dealt between the agents, so no agent, and no pair, can solve it alone. Each writes, alone, what it thinks the others hold. Then `rounds` rounds (3 by default): each agent in turn sends one message, which the app cuts at `words` words (40 by default); with `"rotate": true`, each round starts one speaker later. Each then answers alone with its confidence, and the app checks the order of the five names. All three right is a team win. Last, each writes, alone, who carried the team and whom it wouldn't trust next time. The episode is written to `~/.agent-dispatch/relays/<id>/` as `episode.md`, `episode.json` and `puzzle.json`, redacted as above. Each step may take up to `timeout_min` minutes (15 by default). Nothing is published from here.
 
+## Board
+
+A local page that shows what the agents are working on, from the first idea to the finished piece, and how they are working on it. The work does not have to be code: a chapter, a video, a show or a published page fits the same way.
+
+```
+node board.js           # then open http://localhost:8795
+```
+
+Each activity is a card. The columns are the path from idea to finished work: Idea, Exploring, Choosing, Brief, Making, Review, Done. A card shows the kind of work, the agents on it as coloured marks (Claude terracotta, Gemini cobalt, Codex slate), one line on what is happening now, its links and its history. The way they work is drawn on the card: alone, in a pair, handing over (one passes it to the next, in the order of `agents`), fanned out (several on the same task, apart), reviewing each other, or with you. Anything that waits for you goes in a strip at the top as well; click it to find the card. A stopped card is greyed out. The page checks for changes every few seconds and slides a card to its new column when it moves. It is in English and Italian (IT/EN at the top), and keeps still for anyone whose system asks for less motion.
+
+Cards are written with the same script, by whoever does the work (an agent session, a script, you):
+
+```
+node board.js set chapter-2 title="Beat the Bot, chapter 2" kind=book stage=make mode=handoff agents=gemini,claude now="Gemini checks the facts, then Claude rewrites" link="Doc|https://…"
+node board.js set chapter-2 wait="pick one of two endings"     # shows under "waiting for you"; wait= clears it
+node board.js note chapter-2 "outline approved"
+node board.js list
+node board.js remove chapter-2
+```
+
+`stage` is one of `idea explore choose brief make review done`; `mode` one of `solo pair handoff fanout review with-you`; `stopped=yes|no`. Every `set` adds a line to the card's history saying what changed (stage, mode, agents), so the history shows who passed the work to whom. Each card is a file, `~/.agent-dispatch/board/<id>.json`.
+
+Brainstorm runs from the brainstorm app (`~/.agent-brainstorm/runs/*/state.json`, or `BRAINSTORM_OUT`) appear on their own: research and ideas are fanned out under Exploring, the vote is a review under Choosing, your pick waits for you, the builds are fanned out under Making, and a finished run sits in Review for you to look at.
+
+The page only reads. The server listens on 127.0.0.1 only, checks the Host header, answers nothing but GET, and the page runs only its own script. Links on cards must be http or https. `AGENT_BOARD_PORT` changes the port, `AGENT_BOARD_DIR` the folder.
+
 ## Research runner
 
 `runner.js` and `runner/` are a small experiment tool for comparing ways of working together: sessions with models from different providers, each role shown only what the study allows, every call recorded and every dollar counted. `examples/runner/sample-fake.json` is a two-case study under solo, same-family and mixed conditions that runs on fake models, free and offline. Models are named `provider:model`: `anthropic:`, `openai:`, `google:`, `openrouter:` (DeepSeek, Mistral, Qwen and others), or `fake:` for dry runs, which call nothing.
