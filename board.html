@@ -429,6 +429,7 @@ async function poll() {
     if (r.ok && text !== lastJson) {
       lastJson = text;
       data = JSON.parse(text); render();
+      if (panelId) loadPanel(); // the panel follows the card at once, not at its own next tick
     } else status();
   } catch { online = false; status(); }
 }
