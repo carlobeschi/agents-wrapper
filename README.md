@@ -176,7 +176,7 @@ If the Mac is asleep at 18:00, launchd runs it at the next wake.
 A local page that shows what the agents are working on, from the first idea to the finished piece, and how they are working on it. The work does not have to be code: a chapter, a video, a show or a published page fits the same way.
 
 ```
-node board.js           # then open http://localhost:8795
+node board.js           # then open http://localhost:8799
 ```
 
 Each activity is a card. The columns are the path from idea to finished work: Idea, Exploring, Choosing, Brief, Making, Review, Done. A card shows the kind of work, the agents on it as coloured marks (Claude terracotta, Gemini cobalt, Codex slate), one line on what is happening now, its links and its history. The way they work is drawn on the card: alone, in a pair, handing over (one passes it to the next, in the order of `agents`), fanned out (several on the same task, apart), reviewing each other, or with you. Anything that waits for you goes in a strip at the top as well; click it to find the card. A stopped card is greyed out. The page checks for changes every few seconds and slides a card to its new column when it moves. It is in English and Italian (IT/EN at the top), and keeps still for anyone whose system asks for less motion.
@@ -195,7 +195,15 @@ node board.js remove chapter-2
 
 Brainstorm runs from the brainstorm app (`~/.agent-brainstorm/runs/*/state.json`, or `BRAINSTORM_OUT`) appear on their own: research and ideas are fanned out under Exploring, the vote is a review under Choosing, your pick waits for you, the builds are fanned out under Making, and a finished run sits in Review for you to look at.
 
-The page only reads. The server listens on 127.0.0.1 only, checks the Host header, answers nothing but GET, and the page runs only its own script. Links on cards must be http or https. `AGENT_BOARD_PORT` changes the port, `AGENT_BOARD_DIR` the folder.
+**New task** (top right) starts work from the board. A window asks what kind:
+
+- **Idea**: a card in the Idea column, nothing runs.
+- **Conversation**: two agents talk, exactly as on the home page of `npm start` (same agents, commands and folders: `~/.agent-dispatch/talks/<id>/`). Pick who speaks first, write the opener and the number of turns.
+- **Brainstorm**: a run of the brainstorm app ([agent-brainstorm](https://github.com/carlobeschi/agent-brainstorm)), with its own agents and commands. Write the problem, pick the agents, how many ideas each brings, how many get built and the minutes per build. From the board a brainstorm runs on its own from start to end: no questions to you, no research step, the agents' vote picks what is built, and the agents get an empty folder. For the other options, use the brainstorm app itself. The board looks for the app in `../agent-brainstorm`, `~/claude-projects/agent-brainstorm` or `~/agent-brainstorm`; `AGENT_BRAINSTORM_DIR` points it elsewhere.
+
+Before you start, the window says how many agent calls the task will make. They run on whatever each agent's command uses (a subscription or a key). The card appears straight away and moves through the columns as the work goes on. Click a card to see what the agents have written so far (the turns of a conversation, the ideas of a brainstorm, ✓ on the ones carried forward), and to **Stop** work started from this board. Conversations started here are listed while the board runs, as on the home page; their transcripts stay in their folders.
+
+The server listens on 127.0.0.1 only and checks the Host header; the page runs only its own script. Starting or stopping work needs the page's own Origin and a token the server writes into the page at each start, so another site, even one open in the same browser, cannot start anything. Links on cards must be http or https. `AGENT_BOARD_PORT` changes the port (the brainstorm app uses 8795 by default), `AGENT_BOARD_DIR` the folder of the cards.
 
 ## Research runner
 

@@ -3,7 +3,7 @@
 // to finished work, and how they work on it (alone, in a pair, handing over,
 // fanned out, reviewing each other, with you).
 //
-//   node board.js                      the page, on http://localhost:8795
+//   node board.js                      the page, on http://localhost:8799
 //   node board.js set <id> key=value…  create or change an activity
 //   node board.js note <id> "text"     add a line to its history
 //   node board.js list                 the activities, one per line
@@ -13,8 +13,12 @@
 // whoever does the work (an agent session, a script, you) through "set".
 // Brainstorm runs (~/.agent-brainstorm/runs/*/state.json) show up on their own.
 //
-// The page only reads. The server listens on 127.0.0.1, checks the Host header,
-// and serves one page whose only script is its own, plus GET /api/board.
+// From the page you can also start work: an idea, a conversation between two agents,
+// or a brainstorm (see "Launching from the board" below).
+//
+// The server listens on 127.0.0.1 and checks the Host header; the page's only script
+// is its own. Starting or stopping work needs the page's own Origin and a token the
+// server puts in the page at each start.
 
 const http   = require('http');
 const crypto = require('crypto');
@@ -23,7 +27,7 @@ const os     = require('os');
 const path   = require('path');
 const { HOME_DIR } = require('./config');
 
-const PORT       = Number(process.env.AGENT_BOARD_PORT) || 8795;
+const PORT       = Number(process.env.AGENT_BOARD_PORT) || 8799;
 const BOARD_DIR  = process.env.AGENT_BOARD_DIR || path.join(HOME_DIR, 'board');
 const RUNS_DIR   = process.env.BRAINSTORM_OUT || path.join(os.homedir(), '.agent-brainstorm', 'runs');
 
@@ -199,30 +203,184 @@ function cli(argv) {
   }
 }
 
+// ---- Launching from the board -------------------------------------------------------------
+// The board can start work as well as show it: an idea (a card, no agent), a conversation
+// between two agents (talk.js, the same as the home page of npm start), or a brainstorm
+// (the engine of the agent-brainstorm app, found in AGENT_BRAINSTORM_DIR). What runs is
+// exactly what those tools run, with the agents' own commands and permissions.
+
+const TALKS_DIR = path.join(HOME_DIR, 'talks');
+const SAVED_DIR = path.join(HOME_DIR, 'conversations');
+const BRAINSTORM_DIR = process.env.AGENT_BRAINSTORM_DIR
+  || [path.join(__dirname, '..', 'agent-brainstorm'), path.join(os.homedir(), 'claude-projects', 'agent-brainstorm'), path.join(os.homedir(), 'agent-brainstorm')]
+    .find(d => fs.existsSync(path.join(d, 'app', 'engine.js'))) || '';
+const MAX_BODY = 64 * 1024;
+// Agent ids as the board colours them.
+const MARK = { antigravity: 'gemini', agy: 'gemini' };
+const markOf = id => MARK[String(id).replace(/#\d+$/, '')] || String(id).replace(/#\d+$/, '');
+
+let engine = null;
+function brainstormEngine() {
+  if (!BRAINSTORM_DIR) return null;
+  try { engine = engine || require(path.join(BRAINSTORM_DIR, 'app', 'engine.js')); } catch { engine = null; }
+  return engine;
+}
+
+/** A conversation started from the board, as a card. @returns {Card} */
+function talkCard(v, started = '') {
+  const said = v.turns.filter(m => m.agent).length;
+  const running = v.status === 'running' || v.status === 'waiting';
+  const now = v.status === 'failed' ? `stopped by an error: ${str(v.error, 120)}`
+    : v.status === 'stopped' ? `stopped after ${said} turns`
+    : v.status === 'done' ? `finished after ${said} turns`
+    : v.current ? `${v.current.label} is writing (turn ${said + 1})` : `${said} turns so far`;
+  return clean({
+    title: str(v.opener, 90), kind: 'conversation',
+    stage: running ? 'explore' : 'review', mode: 'pair',
+    agents: v.agents.map(a => markOf(a.id)), now,
+    wait: v.status === 'waiting' ? 'the agents wait for your message' : '',
+    stopped: v.status === 'failed' || v.status === 'stopped',
+    updated: started, history: started ? [{ at: started, text: 'conversation started' }] : [],
+  }, 'talk-' + v.id.toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 57), 'talk');
+}
+
 function serve() {
   const page = fs.readFileSync(path.join(__dirname, 'board.html'), 'utf8');
+  const { loadConfig, fill, agentEnv, stamp } = require('./config');
+  const { createTalks } = require('./talk');
+  const talks = createTalks({ loadConfig, fill, agentEnv, stamp, dir: TALKS_DIR, savedDir: SAVED_DIR });
+  /** @type {Map<string, string>} card id -> talk id */
+  const talkIds = new Map();
+  /** @type {Map<string, string>} talk id -> when it started */
+  const talkStarted = new Map();
+  /** @type {Map<string, any>} card id -> brainstorm Run started here */
+  const bsRuns = new Map();
+  // Asked of every request that starts or stops something, with the Origin check: a page from
+  // another site can neither read this value nor send a matching Origin.
+  const TOKEN = crypto.randomBytes(24).toString('hex');
+
+  const liveTalks = () => [...talkIds.values()].map(id => /** @type {[number, any]} */ (talks.get(id))).filter(([code]) => code === 200).map(([, v]) => v);
+  const allCards = () => [...liveTalks().map(v => talkCard(v, talkStarted.get(v.id))), ...readBoard()].sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
+
+  function options() {
+    let talkAgents = [];
+    try { talkAgents = loadConfig().agents.filter(a => a.type !== 'url' && a.headless).map(a => ({ id: a.id, label: a.label || a.id, mark: markOf(a.id) })); } catch { /* no config */ }
+    const e = brainstormEngine();
+    let bsAgents = [];
+    try { bsAgents = e ? e.loadAgents().map(a => ({ id: a.id, label: a.label, mark: markOf(a.id), available: !!a.available })) : []; } catch { /* bad catalogue */ }
+    return { talk: { agents: talkAgents }, brainstorm: { available: !!e, dir: BRAINSTORM_DIR ? path.basename(BRAINSTORM_DIR) : '', agents: bsAgents } };
+  }
+
+  function launch(b) {
+    const type = String(b.type || '');
+    if (type === 'idea') {
+      const title = str(b.title, 120);
+      if (!title) return [400, { error: 'Write the idea first.' }];
+      const base = title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'idea';
+      let id = base, n = 2;
+      while (fs.existsSync(cardPath(id))) id = `${base}-${n++}`;
+      const card = applySet(clean({}, id), [`title=${title}`, 'stage=idea', ...(b.kind ? [`kind=${str(b.kind, 40)}`] : []), ...(b.now ? [`now=${str(b.now, 200)}`] : [])]);
+      card.history.unshift({ at: card.updated, text: 'added to the board' });
+      save(card);
+      return [200, { id }];
+    }
+    if (type === 'talk') {
+      const [code, v] = /** @type {[number, any]} */ (talks.start({ kind: 'talk', opener: b.opener, agents: b.agents, turns: b.turns }));
+      if (code !== 200) return [code, v];
+      talkStarted.set(v.id, new Date().toISOString());
+      const card = talkCard(v);
+      talkIds.set(card.id, v.id);
+      return [200, { id: card.id }];
+    }
+    if (type === 'brainstorm') {
+      const e = brainstormEngine();
+      if (!e) return [400, { error: 'The brainstorm app was not found. Set AGENT_BRAINSTORM_DIR to its folder.' }];
+      const problem = String(b.problem || '').trim().slice(0, 4000);
+      if (!problem) return [400, { error: 'Write the problem first.' }];
+      const agents = e.loadAgents().filter(a => (Array.isArray(b.agents) ? b.agents : []).includes(a.id));
+      if (agents.some(a => !a.available)) return [400, { error: `Not installed on this machine: ${agents.filter(a => !a.available).map(a => a.label).join(', ')}.` }];
+      if (agents.length < 2) return [400, { error: 'Pick at least two agents: each votes only on the others\' ideas.' }];
+      const ideas = Math.min(5, Math.max(1, Math.round(Number(b.ideas_per_agent)) || 2));
+      const top = Math.min(ideas * (agents.length - 1), Math.max(1, Math.round(Number(b.top)) || 1));
+      let run;
+      try {
+        // On its own from start to end: no questions to the person, and the agents' vote picks what is built.
+        run = new e.Run({ problem, context: '', agents, ideas_per_agent: ideas, top, decide: 'agents', ask: false, help: false, blind: false,
+          build_minutes: Math.min(60, Math.max(1, Math.round(Number(b.build_minutes)) || 15)), research: 'off', instructions: 'claude', criteria: [], max_words: 0, out: RUNS_DIR });
+      } catch (err) { return [400, { error: String(err instanceof Error ? err.message : err) }]; }
+      const id = 'bs-' + run.S.id.toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 60);
+      bsRuns.set(id, run);
+      run.run();
+      return [200, { id }];
+    }
+    return [400, { error: 'Unknown kind of task.' }];
+  }
+
+  function stop(id) {
+    if (talkIds.has(id)) { talks.stop(talkIds.get(id)); return [200, { ok: true }]; }
+    if (bsRuns.has(id)) { bsRuns.get(id).stop(); return [200, { ok: true }]; }
+    return [404, { error: 'Only work started from this board can be stopped here.' }];
+  }
+
+  // What the agents are writing, for the card's panel.
+  function detail(id) {
+    if (talkIds.has(id)) {
+      const [code, v] = /** @type {[number, any]} */ (talks.get(talkIds.get(id) || ''));
+      if (code !== 200) return [404, { error: 'gone' }];
+      return [200, { canStop: v.status === 'running' || v.status === 'waiting', opener: v.opener,
+        items: [...v.turns.map(m => ({ who: markOf(m.agent || 'you'), label: m.label || 'you', text: String(m.text || '').slice(-2000) })),
+          ...(v.current ? [{ who: markOf(v.current.agent), label: v.current.label, text: String(v.current.text || '').slice(-2000), live: true }] : [])] }];
+    }
+    const card = readBoard().find(c => c.id === id);
+    if (card && card.source === 'brainstorm') {
+      const S = readJson(path.join(RUNS_DIR, id.slice(3), 'state.json')) || (bsRuns.get(id) && bsRuns.get(id).S);
+      const ideas = S && Array.isArray(S.ideas) ? S.ideas : [];
+      const won = S && Array.isArray(S.winners) ? S.winners : [];
+      return [200, { canStop: bsRuns.has(id) && !['done', 'failed', 'stopped'].includes(S && S.phase), opener: card.title,
+        items: ideas.slice(0, 30).map(i => ({ who: markOf(i.agent || i.author || ''), label: (won.includes(i.id) ? '✓ ' : '') + str(i.title || i.idea || '', 120), text: str(i.what || i.text || '', 600) })) }];
+    }
+    if (card) return [200, { canStop: false, opener: card.title, items: [] }];
+    return [404, { error: 'no such card' }];
+  }
+
   const server = http.createServer((req, res) => {
     const send = (code, type, body, nonce) => {
       res.writeHead(code, {
-        'Content-Type': type, 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff',
+        'Content-Type': type, 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
         'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce || 'none'}'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
       });
       res.end(body);
     };
+    const json = (code, body) => send(code, 'application/json', JSON.stringify(body));
     // DNS rebinding: a hostile name resolving to 127.0.0.1 still sends its own Host.
     if (!new RegExp(`^(localhost|127\\.0\\.0\\.1):${PORT}$`).test(req.headers.host || '')) return send(403, 'text/plain', 'Forbidden host');
-    if (req.method !== 'GET') return send(405, 'text/plain', 'Read only');
     const url = new URL(req.url || '/', `http://${req.headers.host}`);
-    if (url.pathname === '/') {
-      const nonce = crypto.randomBytes(16).toString('base64');
-      return send(200, 'text/html; charset=utf-8', page.replace('<script>', `<script nonce="${nonce}">`), nonce);
+    if (req.method === 'GET') {
+      if (url.pathname === '/') {
+        const nonce = crypto.randomBytes(16).toString('base64');
+        return send(200, 'text/html; charset=utf-8', page.replace('<script>', `<script nonce="${nonce}">`).replace('BOARD-TOKEN', TOKEN), nonce);
+      }
+      if (url.pathname === '/api/board') return json(200, { stages: STAGES, modes: MODES, cards: allCards() });
+      if (url.pathname === '/api/options') return json(200, options());
+      if (url.pathname === '/api/detail') return json(...detail(String(url.searchParams.get('id') || '')));
+      return send(404, 'text/plain', 'Not found');
     }
-    if (url.pathname === '/api/board') {
-      return send(200, 'application/json', JSON.stringify({ stages: STAGES, modes: MODES, cards: readBoard() }));
-    }
-    send(404, 'text/plain', 'Not found');
+    if (req.method !== 'POST') return send(405, 'text/plain', 'Not allowed');
+    // Starting or stopping work: only from this page.
+    if (!new RegExp(`^http://(localhost|127\\.0\\.0\\.1):${PORT}$`).test(req.headers.origin || '')) return json(403, { error: 'Forbidden origin' });
+    const given = Buffer.from(String(req.headers['x-board-token'] || ''));
+    if (given.length !== TOKEN.length || !crypto.timingSafeEqual(given, Buffer.from(TOKEN))) return json(403, { error: 'Reload the board page.' });
+    let raw = '';
+    req.on('data', c => { raw += c; if (raw.length > MAX_BODY) req.destroy(); });
+    req.on('end', () => {
+      let b;
+      try { b = raw ? JSON.parse(raw) : {}; } catch { return json(400, { error: 'not JSON' }); }
+      if (url.pathname === '/api/launch') return json(...launch(b));
+      if (url.pathname === '/api/stop') return json(...stop(String(b.id || '')));
+      json(404, { error: 'not found' });
+    });
   });
-  server.listen(PORT, '127.0.0.1', () => console.log(`Board on http://localhost:${PORT} (activities in ${BOARD_DIR})`));
+  server.listen(PORT, '127.0.0.1', () => console.log(`Board on http://localhost:${PORT} (activities in ${BOARD_DIR}${BRAINSTORM_DIR ? ', brainstorm app found' : ''})`));
 }
 
 if (require.main === module) {
@@ -230,4 +388,4 @@ if (require.main === module) {
   catch (e) { console.error(String(e instanceof Error ? e.message : e)); process.exit(1); }
 }
 
-module.exports = { STAGES, MODES, clean, brainstormCard, readBoard, applySet };
+module.exports = { STAGES, MODES, clean, brainstormCard, readBoard, applySet, talkCard };

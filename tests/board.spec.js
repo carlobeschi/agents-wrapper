@@ -1,6 +1,8 @@
 // @ts-check
 // The board (board.js + board.html). Activities are written with the real CLI into a
 // temporary home, a brainstorm run is a hand-written state.json, and the page is the real one.
+// Launching uses fake agents (shell one-liners) for conversations, and a stand-in for the
+// brainstorm app's engine (tests/fixtures/board-brainstorm): no model is ever called.
 const { test, expect } = require('@playwright/test');
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
@@ -26,7 +28,17 @@ const raw = (opts) => new Promise((resolve, reject) => {
 test.beforeAll(async () => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'board-home-'));
   runs = fs.mkdtempSync(path.join(os.tmpdir(), 'board-runs-'));
-  env = { ...process.env, AGENT_DISPATCH_HOME: home, BRAINSTORM_OUT: runs, AGENT_BOARD_PORT: String(PORT) };
+  env = { ...process.env, AGENT_DISPATCH_HOME: home, BRAINSTORM_OUT: runs, AGENT_BOARD_PORT: String(PORT),
+    AGENT_BRAINSTORM_DIR: path.join(__dirname, 'fixtures', 'board-brainstorm'), FAKE_PHASE_MS: '400' };
+  fs.writeFileSync(path.join(home, 'agents.json'), JSON.stringify({
+    terminal: ['bash', '{script}'],
+    agents: [
+      { id: 'claude', label: 'Claude Code', headless: ['sh', '-c', 'echo "Claude says hello"'] },
+      { id: 'antigravity', label: 'Antigravity CLI', headless: ['sh', '-c', 'echo "Gemini says hello"'] },
+      { id: 'slow', label: 'Slow', headless: ['sh', '-c', 'sleep 30; echo late'] },
+      { id: 'web', label: 'Web', type: 'url', url: 'https://example.com/?q={prompt}' },
+    ],
+  }));
   fs.mkdirSync(path.join(runs, '2026-12-04-blue-fox'));
   fs.writeFileSync(path.join(runs, '2026-12-04-blue-fox', 'state.json'), JSON.stringify({
     problem: 'Ideas for a dinner-party show', phase: 'choose', agents: [{ id: 'claude' }, { id: 'codex' }, { id: 'gemini' }],
@@ -65,9 +77,19 @@ test('set refuses what the board cannot show', () => {
   expect(fs.existsSync(path.join(home, 'board', 'x.json'))).toBe(false);
 });
 
-test('the server only answers reads, on its own host name', async () => {
+test('the server answers only its own host name, and starts nothing without the page\'s origin and token', async ({ request }) => {
   expect(await raw({ headers: { host: 'evil.example:' + PORT } })).toBe(403);
-  expect(await raw({ method: 'POST', headers: { host: 'localhost:' + PORT } })).toBe(405);
+  expect(await raw({ method: 'PUT', headers: { host: 'localhost:' + PORT } })).toBe(405);
+  const html = await (await request.get(BASE)).text();
+  const token = /name="board-token" content="([0-9a-f]+)"/.exec(html)[1];
+  const idea = { type: 'idea', title: 'Sneaky' };
+  expect((await request.post(BASE + '/api/launch', { data: idea, headers: { 'X-Board-Token': token } })).status()).toBe(403);
+  expect((await request.post(BASE + '/api/launch', { data: idea, headers: { Origin: 'http://evil.example', 'X-Board-Token': token } })).status()).toBe(403);
+  expect((await request.post(BASE + '/api/launch', { data: idea, headers: { Origin: BASE, 'X-Board-Token': 'x'.repeat(48) } })).status()).toBe(403);
+  expect(fs.existsSync(path.join(home, 'board', 'sneaky.json'))).toBe(false);
+  const ok = await request.post(BASE + '/api/launch', { data: { type: 'idea', title: 'Allowed idea' }, headers: { Origin: BASE, 'X-Board-Token': token } });
+  expect(await ok.json()).toEqual({ id: 'allowed-idea' });
+  board('remove', 'allowed-idea');
 });
 
 test('the page puts each activity in its column, brainstorm runs included, and says what waits for you', async ({ page }) => {
@@ -99,4 +121,75 @@ test('a card moves to its new column without reloading the page', async ({ page 
   await expect(page.locator('.col[data-stage="explore"] .card[data-id="motion"]')).toBeVisible({ timeout: 8000 });
   await expect(page.locator('.col[data-stage="idea"] .card')).toHaveCount(0);
   await expect(page.locator('#waiting .chip')).toHaveCount(1);
+});
+
+test('new task: an idea goes in the Idea column, with no agent', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('board-lang', 'en'));
+  await page.goto(BASE);
+  await page.click('#new');
+  await expect(page.locator('dialog .est')).toHaveText('Free: no agent runs.');
+  await page.locator('dialog input[type=text]').first().fill('A show about a dinner');
+  await page.locator('dialog input[type=text]').nth(1).fill('show');
+  await page.click('dialog .go');
+  const card = page.locator('.col[data-stage="idea"] .card[data-id="a-show-about-a-dinner"]');
+  await expect(card.locator('h3')).toHaveText('A show about a dinner');
+  await expect(card.locator('.flow')).toHaveCount(0);
+  expect(JSON.parse(fs.readFileSync(path.join(home, 'board', 'a-show-about-a-dinner.json'), 'utf8')).kind).toBe('show');
+});
+
+test('new task: a conversation runs with the two agents, its card moves to Review, and the panel shows the turns', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('board-lang', 'en'));
+  await page.goto(BASE);
+  await page.click('#new');
+  await page.click('dialog [data-type=talk]');
+  // Only agents that can run headless are offered.
+  await expect(page.locator('dialog select').first().locator('option')).toHaveText(['Claude Code', 'Antigravity CLI', 'Slow']);
+  await page.locator('dialog select').nth(1).selectOption('antigravity');
+  await page.locator('dialog textarea').fill('Plan a scene together.');
+  await page.locator('dialog input[type=number]').fill('2');
+  await expect(page.locator('dialog .est')).toHaveText('2 agent calls, one per turn, on your subscriptions.');
+  await page.click('dialog .go');
+  const card = page.locator('.card[data-id^="talk-"]');
+  await expect(card.locator('h3')).toHaveText('Plan a scene together.');
+  await expect(card.locator('svg text')).toHaveText(['Claude', 'Gemini']);
+  await expect(page.locator('.col[data-stage="review"] .card[data-id^="talk-"] .now')).toHaveText('finished after 2 turns', { timeout: 10000 });
+  await card.click();
+  await expect(page.locator('#panel .msg p')).toHaveText(['Claude says hello', 'Gemini says hello']);
+  await expect(page.locator('#panel .stopbtn')).toHaveCount(0);
+  await page.click('#panel .x');
+});
+
+test('new task: a conversation can be stopped from its panel', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('board-lang', 'en'));
+  await page.goto(BASE);
+  await page.click('#new');
+  await page.click('dialog [data-type=talk]');
+  await page.locator('dialog select').first().selectOption('slow');
+  await page.locator('dialog textarea').fill('This one is slow.');
+  await page.click('dialog .go');
+  const card = page.locator('.card', { hasText: 'This one is slow.' });
+  await expect(card.locator('.now')).toHaveText('Slow is writing (turn 1)');
+  await card.click();
+  await page.click('#panel .stopbtn');
+  await expect(card).toHaveClass(/stopped/, { timeout: 8000 });
+});
+
+test('new task: a brainstorm starts in the brainstorm app\'s engine and its card walks the columns', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('board-lang', 'it'));
+  await page.goto(BASE);
+  await page.click('#new');
+  await page.click('dialog [data-type=brainstorm]');
+  // An agent that is not installed cannot be picked.
+  await expect(page.locator('dialog .pick[aria-disabled="true"]')).toHaveText('Mistral');
+  await page.click('dialog .pick:has-text("Gemini")');
+  await expect(page.locator('dialog .est')).toContainText('Circa 6 chiamate');
+  await page.click('dialog .go');
+  await expect(page.locator('dialog .err')).toHaveText('Write the problem first.');
+  await page.locator('dialog textarea').fill('Names for the next episode');
+  await page.click('dialog .go');
+  const card = page.locator('.card', { hasText: 'Names for the next episode' });
+  await expect(card.locator('svg text')).toHaveText(['Claude', 'Codex']);
+  await expect(page.locator('.col[data-stage="review"] .card', { hasText: 'Names for the next episode' })).toBeVisible({ timeout: 10000 });
+  await card.click();
+  await expect(page.locator('#panel .msg .who')).toHaveText(['✓ claude idea', 'codex idea']);
 });
