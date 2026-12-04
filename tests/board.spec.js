@@ -9,6 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
+const { parseSuggestion, ruleSuggestion } = require('../board-flows');
 
 const PORT = 8797;
 const BASE = `http://localhost:${PORT}`;
@@ -33,8 +34,14 @@ test.beforeAll(async () => {
   fs.writeFileSync(path.join(home, 'agents.json'), JSON.stringify({
     terminal: ['bash', '{script}'],
     agents: [
-      { id: 'claude', label: 'Claude Code', headless: ['sh', '-c', 'echo "Claude says hello"'] },
-      { id: 'antigravity', label: 'Antigravity CLI', headless: ['sh', '-c', 'echo "Gemini says hello"'] },
+      // Answers a request for a suggestion, a check and a fix by their shape; anything else with a greeting.
+      { id: 'claude', label: 'Claude Code', headless: ['sh', '-c', [
+        'case "$1" in',
+        '*"Suggest how AI agents"*) printf "MODE: handoff\\nAGENTS: claude, antigravity\\nWHY: Precise rules: one writes, another checks.\\n";;',
+        '*"Another agent checked it"*) echo "Rules, fixed";;',
+        '*) echo "Claude says hello";;',
+        'esac'].join('\n'), 'x', '{prompt}'] },
+      { id: 'antigravity', label: 'Antigravity CLI', headless: ['sh', '-c', 'case "$1" in *"Check the work"*) echo "1. The tie rule is missing.";; *) echo "Gemini says hello";; esac', 'x', '{prompt}'] },
       { id: 'slow', label: 'Slow', headless: ['sh', '-c', 'sleep 30; echo late'] },
       { id: 'web', label: 'Web', type: 'url', url: 'https://example.com/?q={prompt}' },
     ],
@@ -127,9 +134,10 @@ test('new task: an idea goes in the Idea column, with no agent', async ({ page }
   await page.addInitScript(() => localStorage.setItem('board-lang', 'en'));
   await page.goto(BASE);
   await page.click('#new');
+  await page.click('dialog [data-type=idea]');
   await expect(page.locator('dialog .est')).toHaveText('Free: no agent runs.');
-  await page.locator('dialog input[type=text]').first().fill('A show about a dinner');
-  await page.locator('dialog input[type=text]').nth(1).fill('show');
+  await page.fill('#task', 'A show about a dinner');
+  await page.locator('dialog input[type=text]').fill('show');
   await page.click('dialog .go');
   const card = page.locator('.col[data-stage="idea"] .card[data-id="a-show-about-a-dinner"]');
   await expect(card.locator('h3')).toHaveText('A show about a dinner');
@@ -145,7 +153,7 @@ test('new task: a conversation runs with the two agents, its card moves to Revie
   // Only agents that can run headless are offered.
   await expect(page.locator('dialog select').first().locator('option')).toHaveText(['Claude Code', 'Antigravity CLI', 'Slow']);
   await page.locator('dialog select').nth(1).selectOption('antigravity');
-  await page.locator('dialog textarea').fill('Plan a scene together.');
+  await page.fill('#task', 'Plan a scene together.');
   await page.locator('dialog input[type=number]').fill('2');
   await expect(page.locator('dialog .est')).toHaveText('2 agent calls, one per turn, on your subscriptions.');
   await page.click('dialog .go');
@@ -165,7 +173,7 @@ test('new task: a conversation can be stopped from its panel', async ({ page }) 
   await page.click('#new');
   await page.click('dialog [data-type=talk]');
   await page.locator('dialog select').first().selectOption('slow');
-  await page.locator('dialog textarea').fill('This one is slow.');
+  await page.fill('#task', 'This one is slow.');
   await page.click('dialog .go');
   const card = page.locator('.card', { hasText: 'This one is slow.' });
   await expect(card.locator('.now')).toHaveText('Slow is writing (turn 1)');
@@ -185,11 +193,58 @@ test('new task: a brainstorm starts in the brainstorm app\'s engine and its card
   await expect(page.locator('dialog .est')).toContainText('Circa 6 chiamate');
   await page.click('dialog .go');
   await expect(page.locator('dialog .err')).toHaveText('Write the problem first.');
-  await page.locator('dialog textarea').fill('Names for the next episode');
+  await page.fill('#task', 'Names for the next episode');
   await page.click('dialog .go');
   const card = page.locator('.card', { hasText: 'Names for the next episode' });
   await expect(card.locator('svg text')).toHaveText(['Claude', 'Codex']);
   await expect(page.locator('.col[data-stage="review"] .card', { hasText: 'Names for the next episode' })).toBeVisible({ timeout: 10000 });
   await card.click();
   await expect(page.locator('#panel .msg .who')).toHaveText(['✓ claude idea', 'codex idea']);
+});
+
+test('a suggestion is read from the advisor\'s three lines, and a rule of thumb stands in when there is none', () => {
+  const ids = ['claude', 'antigravity', 'codex'];
+  expect(parseSuggestion('Sure!\nMODE: Fanout\nAGENTS: claude, codex, nobody\nWHY: Many answers.', ids)).toEqual({ mode: 'fanout', agents: ['claude', 'codex'], why: 'Many answers.' });
+  expect(parseSuggestion('MODE: swarm\nAGENTS: claude', ids)).toBeNull();
+  expect(ruleSuggestion('help', ids).mode).toBe('with-you');
+  expect(ruleSuggestion('Ten names for the next episode of the show', ids)).toMatchObject({ mode: 'fanout', agents: ids, rule: true });
+  expect(ruleSuggestion('Fix the scoring rules so the totals add up', ids).mode).toBe('handoff');
+  expect(ruleSuggestion('Write a short scene where two robots argue', ids).mode).toBe('pair');
+  expect(ruleSuggestion('Summarise this paragraph in one plain sentence please', ids)).toMatchObject({ mode: 'solo', agents: ['claude'] });
+});
+
+test('new task: the board suggests a way of working, and the suggestion starts a do-then-check task', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('board-lang', 'en'));
+  await page.goto(BASE);
+  await page.click('#new');
+  await page.fill('#task', 'Write the scoring rules for the next episode.');
+  await page.click('dialog .ask');
+  const sug = page.locator('dialog .sug');
+  await expect(sug.locator('b')).toHaveText('Suggested: handing over');
+  await expect(sug.locator('small')).toHaveText('suggested by Claude Code');
+  await expect(sug.locator('p')).toHaveText('Precise rules: one writes, another checks.');
+  await expect(sug.locator('svg text')).toHaveText(['Claude', 'Gemini', 'Claude']);
+  await sug.locator('.use').click();
+  await expect(page.locator('dialog .seg [aria-pressed="true"]')).toHaveAttribute('data-type', 'handoff');
+  await expect(page.locator('dialog select').nth(1)).toHaveValue('antigravity');
+  await expect(page.locator('dialog .est')).toHaveText('2 or 3 agent calls: the work, the check, and a fix if the check finds problems.');
+  await page.click('dialog .go');
+  const card = page.locator('.card', { hasText: 'Write the scoring rules for the next episode.' });
+  await expect(page.locator('.col[data-stage="review"] .card', { hasText: 'Write the scoring rules' }).locator('.now')).toHaveText('finished: ready to look at', { timeout: 10000 });
+  await card.click();
+  await expect(page.locator('#panel .msg .role')).toHaveText(['does the work', 'checks', 'fixes']);
+  await expect(page.locator('#panel .msg p')).toHaveText(['Claude says hello', '1. The tie rule is missing.', 'Rules, fixed']);
+});
+
+test('new task: one agent alone', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('board-lang', 'it'));
+  await page.goto(BASE);
+  await page.click('#new');
+  await page.fill('#task', 'Riassumi la puntata in tre righe.');
+  await page.click('dialog [data-type=solo]');
+  await expect(page.locator('dialog .est')).toHaveText('1 chiamata a un agente.');
+  await page.click('dialog .go');
+  const card = page.locator('.card', { hasText: 'Riassumi la puntata' });
+  await expect(card.locator('.now')).toHaveText('finito: pronto da guardare', { timeout: 10000 });
+  await expect(card.locator('.mode')).toHaveText('da solo');
 });

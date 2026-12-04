@@ -195,13 +195,19 @@ node board.js remove chapter-2
 
 Brainstorm runs from the brainstorm app (`~/.agent-brainstorm/runs/*/state.json`, or `BRAINSTORM_OUT`) appear on their own: research and ideas are fanned out under Exploring, the vote is a review under Choosing, your pick waits for you, the builds are fanned out under Making, and a finished run sits in Review for you to look at.
 
-**New task** (top right) starts work from the board. A window asks what kind:
+**New task** (top right) starts work from the board. Write the task in your own words, then choose how to work on it.
+
+**Suggest how to work on it** asks one agent (Claude Code, or `AGENT_BOARD_ADVISOR`) which way fits the task: alone, apart then vote, do then check, a conversation, or with you first. It does not do the task. It answers with the way, the agents and one sentence on why, drawn as the card would draw it; **Use this** fills in the choice below, which you can still change. The agent is guided by a short page of what we saw in our own runs and what published work says, at the strength it has (`GUIDE` in `board-flows.js`): it is advice, not a measurement. If no agent can answer, a plain rule of thumb stands in and says so.
+
+The ways the board can start:
 
 - **Idea**: a card in the Idea column, nothing runs.
+- **Alone**: one agent does the task (1 call).
+- **Do, then check**: one agent does the work, a second checks it against the request (told to check for itself, not to take the author's word), and if it finds problems the first fixes them (2 or 3 calls). The agents use their `headless` command from `agents.json` as it is, so they answer in text and change no files. Prompts and answers are kept in `~/.agent-dispatch/flows/<id>/`.
 - **Conversation**: two agents talk, exactly as on the home page of `npm start` (same agents, commands and folders: `~/.agent-dispatch/talks/<id>/`). Pick who speaks first, write the opener and the number of turns.
 - **Brainstorm**: a run of the brainstorm app ([agent-brainstorm](https://github.com/carlobeschi/agent-brainstorm)), with its own agents and commands. Write the problem, pick the agents, how many ideas each brings, how many get built and the minutes per build. From the board a brainstorm runs on its own from start to end: no questions to you, no research step, the agents' vote picks what is built, and the agents get an empty folder. For the other options, use the brainstorm app itself. The board looks for the app in `../agent-brainstorm`, `~/claude-projects/agent-brainstorm` or `~/agent-brainstorm`; `AGENT_BRAINSTORM_DIR` points it elsewhere.
 
-Before you start, the window says how many agent calls the task will make. They run on whatever each agent's command uses (a subscription or a key). The card appears straight away and moves through the columns as the work goes on. Click a card to see what the agents have written so far (the turns of a conversation, the ideas of a brainstorm, ✓ on the ones carried forward), and to **Stop** work started from this board. Conversations started here are listed while the board runs, as on the home page; their transcripts stay in their folders.
+Before you start, the window says how many agent calls the task will make. They run on whatever each agent's command uses (a subscription or a key). The card appears straight away and moves through the columns as the work goes on. Click a card to see what the agents have written so far (the turns of a conversation, the ideas of a brainstorm with ✓ on the ones carried forward, the work, check and fix of a task), and to **Stop** work started from this board. Conversations started here are listed while the board runs, as on the home page; their transcripts stay in their folders.
 
 The server listens on 127.0.0.1 only and checks the Host header; the page runs only its own script. Starting or stopping work needs the page's own Origin and a token the server writes into the page at each start, so another site, even one open in the same browser, cannot start anything. Links on cards must be http or https. `AGENT_BOARD_PORT` changes the port (the brainstorm app uses 8795 by default), `AGENT_BOARD_DIR` the folder of the cards.
 

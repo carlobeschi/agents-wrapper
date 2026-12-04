@@ -86,7 +86,7 @@
   dialog::backdrop { background: rgba(34,32,28,.28); }
   .dlg { padding: 18px 20px 16px; }
   .dlg h2 { margin: 0 0 12px; font-size: 17px; }
-  .seg { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
+  .seg { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; margin-bottom: 4px; }
   .seg button { flex: 1; border: 1px solid var(--line); background: #fff; border-radius: 9px; padding: 8px; font: inherit; cursor: pointer; text-align: left; }
   .seg button b { display: block; font-size: 13.5px; }
   .seg button small { color: var(--soft); font-size: 11.5px; }
@@ -118,6 +118,19 @@
   .msg p { margin: 0; white-space: pre-wrap; font-size: 13px; color: #3b3832; }
   .msg.live .who::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #3c9a5f; animation: beat 1.2s ease-in-out infinite; }
   .panel .flow svg { max-width: 300px; margin: 6px 0; }
+  .sugrow { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
+  .sugrow small { color: var(--soft); font-size: 11.5px; }
+  .ask { border: 1px solid var(--claude); color: #9a4528; background: #fff6f2; border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  .ask:disabled { opacity: .5; cursor: default; }
+  .sug { margin-top: 10px; border: 1px solid #ecd9cc; background: #fffaf6; border-radius: 10px; padding: 10px 12px; animation: enter .4s var(--ease) both; display: grid; gap: 6px; }
+  .sug-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .sug-head small, .sug .note { color: var(--soft); font-size: 11.5px; }
+  .sug p { margin: 0; font-size: 13px; }
+  .sug .flow svg { max-width: 260px; }
+  .sug .use { justify-self: start; border: 1px solid var(--ink); background: #fff; border-radius: 8px; padding: 5px 12px; font: inherit; cursor: pointer; }
+  .spin { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #e5cfc2; border-top-color: var(--claude); animation: turn .8s linear infinite; margin-right: 8px; vertical-align: -2px; }
+  @keyframes turn { to { transform: rotate(360deg) } }
+  .msg .role { font-weight: 400; color: var(--soft); }
   .panel .none { color: var(--soft); font-size: 13px; margin-top: 12px; }
   @keyframes pop { from { opacity: 0; transform: translateY(10px) scale(.98) } to { opacity: 1; transform: none } }
   @media (prefers-reduced-motion: reduce) {
@@ -209,6 +222,13 @@ const IT_LINES = [
   [/^run started$/, 'esecuzione avviata'],
   [/^added to the board$/, 'aggiunta alla bacheca'],
   [/^stopped by an error: (.*)$/, 'fermata da un errore: $1'],
+  [/^(.+) is doing the work$/, '$1 fa il lavoro'],
+  [/^(.+) is checking the work$/, '$1 controlla il lavoro'],
+  [/^(.+) is fixing what the check found$/, '$1 corregge quello che il controllo ha trovato'],
+  [/^finished: ready to look at$/, 'finito: pronto da guardare'],
+  [/^task started$/, 'compito avviato'],
+  [/^starting$/, 'si avvia'],
+  [/^stopped$/, 'fermato'],
 ];
 const tr = (c, text) => {
   if (lang !== 'it') return text;
@@ -406,10 +426,14 @@ document.querySelectorAll('.lang button').forEach(b => b.addEventListener('click
 const L = {
   en: {
     new: '+ New task', title: 'New task', cancel: 'Cancel', start: 'Start', add: 'Add',
-    types: { idea: ['Idea', 'a card, no agent'], talk: ['Conversation', 'two agents talk'], brainstorm: ['Brainstorm', 'ideas, vote, build'] },
-    ideaTitle: 'The idea', kind: 'Kind (book, show, video…)', note: 'A first note (optional)',
-    agents: 'Agents', first: 'Speaks first', second: 'Replies', opener: 'Opener: who they are, or the topic', turns: 'Turns',
-    problem: 'The problem or goal', ideasPer: 'Ideas each', top: 'Ideas to build', minutes: 'Minutes per build',
+    types: { idea: ['Idea', 'a card, no agent yet'], solo: ['Alone', 'one agent does it'], handoff: ['Do, then check', 'one does, another checks'], talk: ['Conversation', 'two agents in turns'], brainstorm: ['Brainstorm', 'apart, vote, build'] },
+    task: 'The task: what you want, in your words', ask: 'Suggest how to work on it', askCost: 'one call to an agent, which does not do the task', asking: 'Thinking about how to work on it…',
+    suggested: 'Suggested:', by: 'suggested by', byRule: 'a rule of thumb, no agent asked', use: 'Use this', how: 'How to work on it',
+    who: 'Agent', doer: 'Does the work', checker: 'Checks it', kind: 'Kind (book, show, video…)',
+    estSolo: '1 agent call.', estHandoff: '2 or 3 agent calls: the work, the check, and a fix if the check finds problems.',
+    roles: { work: 'does the work', check: 'checks', fix: 'fixes' },
+    agents: 'Agents', first: 'Speaks first', second: 'Replies', turns: 'Turns',
+    ideasPer: 'Ideas each', top: 'Ideas to build', minutes: 'Minutes per build',
     estIdea: 'Free: no agent runs.', estTalk: n => `${n} agent calls, one per turn, on your subscriptions.`,
     estBs: (n, k) => `About ${3 * n} agent calls (${n} for ideas, ${n} for the vote, ${n} for building ${k === 1 ? 'the winning idea' : `the ${k} winning ideas`}), on your subscriptions. It runs on its own: no questions to you, the agents' vote picks what is built.`,
     noBs: 'The brainstorm app was not found next to this folder. Start the board with AGENT_BRAINSTORM_DIR set to its folder.',
@@ -418,10 +442,14 @@ const L = {
   },
   it: {
     new: '+ Nuovo compito', title: 'Nuovo compito', cancel: 'Annulla', start: 'Avvia', add: 'Aggiungi',
-    types: { idea: ['Idea', 'una scheda, nessun agente'], talk: ['Conversazione', 'due agenti parlano'], brainstorm: ['Brainstorm', 'idee, voto, costruzione'] },
-    ideaTitle: 'L\'idea', kind: 'Tipo (libro, show, video…)', note: 'Una prima nota (facoltativa)',
-    agents: 'Agenti', first: 'Parla per primo', second: 'Risponde', opener: 'Apertura: chi sono, o l\'argomento', turns: 'Turni',
-    problem: 'Il problema o l\'obiettivo', ideasPer: 'Idee ciascuno', top: 'Idee da costruire', minutes: 'Minuti per costruzione',
+    types: { idea: ['Idea', 'una scheda, ancora nessun agente'], solo: ['Da solo', 'lo fa un agente'], handoff: ['Esegue e rivede', 'uno lo fa, un altro controlla'], talk: ['Conversazione', 'due agenti a turno'], brainstorm: ['Brainstorm', 'separati, voto, costruzione'] },
+    task: 'Il compito: cosa vuoi, con parole tue', ask: 'Suggerisci come lavorarci', askCost: 'una chiamata a un agente, che non fa il compito', asking: 'Sto pensando a come lavorarci…',
+    suggested: 'Suggerito:', by: 'suggerito da', byRule: 'una regola semplice, nessun agente interpellato', use: 'Usa questo', how: 'Come lavorarci',
+    who: 'Agente', doer: 'Fa il lavoro', checker: 'Lo controlla', kind: 'Tipo (libro, show, video…)',
+    estSolo: '1 chiamata a un agente.', estHandoff: '2 o 3 chiamate: il lavoro, il controllo e una correzione se il controllo trova problemi.',
+    roles: { work: 'fa il lavoro', check: 'controlla', fix: 'corregge' },
+    agents: 'Agenti', first: 'Parla per primo', second: 'Risponde', turns: 'Turni',
+    ideasPer: 'Idee ciascuno', top: 'Idee da costruire', minutes: 'Minuti per costruzione',
     estIdea: 'Gratis: non parte nessun agente.', estTalk: n => `${n} chiamate agli agenti, una per turno, sui tuoi abbonamenti.`,
     estBs: (n, k) => `Circa ${3 * n} chiamate agli agenti (${n} per le idee, ${n} per il voto, ${n} per costruire ${k === 1 ? 'l\'idea vincente' : `le ${k} idee vincenti`}), sui tuoi abbonamenti. Va avanti da solo: nessuna domanda a te, sceglie il voto degli agenti.`,
     noBs: 'Non trovo l\'app brainstorm accanto a questa cartella. Avvia la bacheca con AGENT_BRAINSTORM_DIR impostata sulla sua cartella.',
@@ -430,7 +458,7 @@ const L = {
   },
 };
 const TOKEN = document.querySelector('meta[name="board-token"]').content;
-let form = { type: 'idea', title: '', kind: '', note: '', a: '', b: '', opener: '', turns: 6, problem: '', picks: [], ideas: 2, top: 1, minutes: 15 };
+let form = { type: 'solo', task: '', kind: '', a: '', b: '', turns: 6, picks: [], ideas: 2, top: 1, minutes: 15, sug: null, asking: false };
 let opts = null, pendingFocus = null;
 
 async function post(url, body) {
@@ -440,6 +468,8 @@ async function post(url, body) {
   return j;
 }
 const dotFor = mark => h('span', { class: 'dot', style: `background:${COLORS[mark] || 'var(--other)'}` });
+const TYPE_OF = { solo: 'solo', handoff: 'handoff', pair: 'talk', fanout: 'brainstorm', 'with-you': 'idea' };
+const markOf = id => (opts && opts.talk.agents.find(a => a.id === id) || {}).mark || id;
 
 async function openNew() {
   if (!opts) { try { opts = await (await fetch('/api/options')).json(); } catch { opts = { talk: { agents: [] }, brainstorm: { available: false, agents: [] } }; } }
@@ -450,6 +480,24 @@ async function openNew() {
   drawNew();
   const d = $('dlg');
   if (!d.open) d.showModal();
+  d.querySelector('textarea')?.focus();
+}
+async function askSuggestion() {
+  form.asking = true; form.sug = null; drawNew();
+  try { form.sug = await post('/api/suggest', { task: form.task }); form.asking = false; drawNew(); }
+  catch (e) { form.asking = false; drawNew(e.message); }
+}
+function useSuggestion() {
+  const g = form.sug; if (!g) return;
+  form.type = TYPE_OF[g.mode] || 'solo';
+  if (g.agents[0]) form.a = g.agents[0];
+  if (g.agents[1]) form.b = g.agents[1];
+  if (form.type === 'brainstorm' && opts.brainstorm.available) {
+    const marks = g.agents.map(markOf);
+    const picks = opts.brainstorm.agents.filter(a => a.available && marks.includes(a.mark)).map(a => a.id);
+    if (picks.length >= 2) form.picks = picks;
+  }
+  drawNew();
 }
 function drawNew(error) {
   const l = L[lang], f = form;
@@ -458,18 +506,28 @@ function drawNew(error) {
   const withVal = (el, v) => { el.value = v; return el; };
   const select = key => withVal(h('select', { onchange: e => { f[key] = e.target.value; } },
     opts.talk.agents.map(a => h('option', { value: a.id }, a.label))), f[key]);
-  let body, estText = h('div', { class: 'est', id: 'est' }), canGo = true;
-  if (f.type === 'idea') {
-    body = [field(l.ideaTitle, withVal(input('title', {}), f.title)), field(l.kind, withVal(input('kind', {}), f.kind)), field(l.note, withVal(input('note', { rows: 3 }), f.note))];
-  } else if (f.type === 'talk') {
-    body = [h('div', { class: 'row' }, field(l.first, select('a')), field(l.second, select('b'))),
-      field(l.opener, withVal(input('opener', { rows: 4 }), f.opener)),
-      h('div', { class: 'row' }, field(l.turns, withVal(input('turns', { type: 'number', min: 1, max: 30 }), f.turns)), h('div', {}))];
+  // The suggestion, drawn the way the board draws a card's way of working.
+  let sugBox = null;
+  if (f.asking) sugBox = h('div', { class: 'sug' }, h('span', { class: 'spin' }), l.asking);
+  else if (f.sug) {
+    const g = f.sug;
+    sugBox = h('div', { class: 'sug' },
+      h('div', { class: 'sug-head' }, h('b', {}, l.suggested, ' ', T[lang].modes[g.mode]), h('small', {}, g.rule ? l.byRule : `${l.by} ${g.by}`)),
+      g.agents.length ? h('div', { class: 'flow' }, flowSvg({ mode: g.mode, agents: g.mode === 'handoff' ? [g.agents[0], g.agents[1], g.agents[0]].map(markOf) : g.agents.map(markOf), stopped: false })) : null,
+      g.why ? h('p', {}, g.why) : null,
+      g.note ? h('p', { class: 'note' }, g.note) : null,
+      h('button', { type: 'button', class: 'use', onclick: useSuggestion }, l.use));
+  }
+  let body = [], estText = h('div', { class: 'est', id: 'est' }), canGo = true;
+  if (f.type === 'idea') body = [field(l.kind, withVal(input('kind', {}), f.kind))];
+  else if (f.type === 'solo') { body = [field(l.who, select('a'))]; canGo = opts.talk.agents.length > 0; }
+  else if (f.type === 'handoff') { body = [h('div', { class: 'row' }, field(l.doer, select('a')), field(l.checker, select('b')))]; canGo = opts.talk.agents.length > 1; }
+  else if (f.type === 'talk') {
+    body = [h('div', { class: 'row' }, field(l.first, select('a')), field(l.second, select('b')), field(l.turns, withVal(input('turns', { type: 'number', min: 1, max: 30 }), f.turns)))];
     canGo = opts.talk.agents.length > 0;
   } else {
     if (!opts.brainstorm.available) { body = [h('p', { class: 'est' }, l.noBs)]; canGo = false; estText = null; }
-    else body = [field(l.problem, withVal(input('problem', { rows: 4 }), f.problem)),
-      h('label', {}, l.agents),
+    else body = [h('label', {}, l.agents),
       h('div', { class: 'picks' }, opts.brainstorm.agents.map(a => h('span', { class: 'pick', role: 'button', tabindex: 0, 'aria-pressed': String(f.picks.includes(a.id)), 'aria-disabled': String(!a.available), title: a.available ? '' : l.notInstalled,
         onclick: () => { if (!a.available) return; f.picks = f.picks.includes(a.id) ? f.picks.filter(x => x !== a.id) : [...f.picks, a.id]; drawNew(); } }, dotFor(a.mark), a.label))),
       h('div', { class: 'row' }, field(l.ideasPer, withVal(input('ideas', { type: 'number', min: 1, max: 5 }), f.ideas)), field(l.top, withVal(input('top', { type: 'number', min: 1, max: 5 }), f.top)), field(l.minutes, withVal(input('minutes', { type: 'number', min: 1, max: 60 }), f.minutes)))];
@@ -477,6 +535,10 @@ function drawNew(error) {
   const go = h('button', { type: 'button', class: 'go', disabled: !canGo, onclick: launchIt }, f.type === 'idea' ? l.add : l.start);
   $('dlg').replaceChildren(h('div', { class: 'dlg' },
     h('h2', {}, l.title),
+    field(l.task, withVal(input('task', { rows: 4, id: 'task' }), f.task)),
+    h('div', { class: 'sugrow' }, h('button', { type: 'button', class: 'ask', disabled: f.asking, onclick: askSuggestion }, l.ask), h('small', {}, l.askCost)),
+    sugBox,
+    h('label', {}, l.how),
     h('div', { class: 'seg' }, Object.entries(l.types).map(([k, [name, sub]]) => h('button', { type: 'button', 'aria-pressed': String(f.type === k), 'data-type': k, onclick: () => { f.type = k; drawNew(); } }, h('b', {}, name), h('small', {}, sub)))),
     ...body, estText,
     h('div', { class: 'err', id: 'err' }, error || ''),
@@ -486,17 +548,20 @@ function drawNew(error) {
 function est() {
   const e = $('est'); if (!e) return;
   const l = L[lang], f = form;
-  e.textContent = f.type === 'idea' ? l.estIdea : f.type === 'talk' ? l.estTalk(Math.max(1, Math.min(30, f.turns || 1))) : l.estBs(f.picks.length, Math.max(1, f.top || 1));
+  e.textContent = f.type === 'idea' ? l.estIdea : f.type === 'solo' ? l.estSolo : f.type === 'handoff' ? l.estHandoff
+    : f.type === 'talk' ? l.estTalk(Math.max(1, Math.min(30, f.turns || 1))) : l.estBs(f.picks.length, Math.max(1, f.top || 1));
 }
 async function launchIt() {
   const f = form;
-  const body = f.type === 'idea' ? { type: 'idea', title: f.title, kind: f.kind, now: f.note }
-    : f.type === 'talk' ? { type: 'talk', agents: [f.a, f.b], opener: f.opener, turns: f.turns }
-    : { type: 'brainstorm', problem: f.problem, agents: f.picks, ideas_per_agent: f.ideas, top: f.top, build_minutes: f.minutes };
+  const body = f.type === 'idea' ? { type: 'idea', title: f.task.split('\n')[0], kind: f.kind, now: f.task.split('\n').slice(1).join(' ') }
+    : f.type === 'solo' ? { type: 'solo', task: f.task, agents: [f.a] }
+    : f.type === 'handoff' ? { type: 'handoff', task: f.task, agents: [f.a, f.b] }
+    : f.type === 'talk' ? { type: 'talk', agents: [f.a, f.b], opener: f.task, turns: f.turns }
+    : { type: 'brainstorm', problem: f.task, agents: f.picks, ideas_per_agent: f.ideas, top: f.top, build_minutes: f.minutes };
   try {
     const r = await post('/api/launch', body);
     $('dlg').close();
-    Object.assign(form, { title: '', kind: '', note: '', opener: '', problem: '' });
+    Object.assign(form, { task: '', kind: '', sug: null });
     pendingFocus = r.id;
     poll();
   } catch (e) { drawNew(e.message); }
@@ -526,7 +591,7 @@ async function loadPanel() {
     c && c.agents.length ? h('div', { class: 'flow' }, h('span', { class: 'mode' }, T[lang].modes[c.mode]), flowSvg(c)) : null,
     d.canStop ? h('button', { type: 'button', class: 'stopbtn', onclick: async () => { try { await post('/api/stop', { id: panelId }); poll(); loadPanel(); } catch { /* shown on next poll */ } } }, l.stop) : null,
     d.items.length ? d.items.map(m => h('div', { class: 'msg' + (m.live ? ' live' : '') },
-      h('div', { class: 'who' }, m.who === 'you' ? h('span', { class: 'dot', style: 'border:1.5px solid var(--ink);background:#fff' }) : dotFor(m.who), m.who === 'you' ? l.you : m.label),
+      h('div', { class: 'who' }, m.who === 'you' ? h('span', { class: 'dot', style: 'border:1.5px solid var(--ink);background:#fff' }) : dotFor(m.who), m.who === 'you' ? l.you : m.label, m.role ? h('small', { class: 'role' }, l.roles[m.role] || m.role) : null),
       m.text ? h('p', {}, m.text) : null))
       : h('p', { class: 'none' }, c && c.source === 'file' ? (c.now || l.nothing) : l.nothing)].flat().filter(Boolean));
   if (atBottom) pane.scrollTop = pane.scrollHeight;

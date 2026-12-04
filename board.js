@@ -42,6 +42,8 @@ const HISTORY_MAX = 50;
 /** @typedef {{ id: string, title: string, kind: string, stage: string, mode: string, agents: string[], now: string,
  *   wait: string, stopped: boolean, links: Link[], history: Event[], updated: string, source: string }} Card */
 
+// Shortened for a card's title, with an ellipsis when cut.
+const short = (v, n) => { const t = str(v, 4000); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t; };
 const str = (v, max = 300) => (typeof v === 'string' ? v : '').replace(/\s+/g, ' ').trim().slice(0, max);
 
 // Only web links make it onto the page.
@@ -93,7 +95,7 @@ function brainstormCard(S, dirName) {
   const wait = open ? `${open === 1 ? 'a question' : open + ' questions'} from the agents`
     : S.phase === 'choose' ? 'pick the ideas to build' : '';
   return clean({
-    title: str(S.goal || S.problem, 90) || dirName,
+    title: short(S.goal || S.problem, 90) || dirName,
     kind: 'brainstorm',
     stage, mode, now: S.phase === 'failed' && S.error ? `stopped by an error: ${str(S.error, 120)}` : now, wait,
     stopped: S.phase === 'failed' || S.phase === 'stopped',
@@ -210,6 +212,7 @@ function cli(argv) {
 // exactly what those tools run, with the agents' own commands and permissions.
 
 const TALKS_DIR = path.join(HOME_DIR, 'talks');
+const FLOWS_DIR = path.join(HOME_DIR, 'flows');
 const SAVED_DIR = path.join(HOME_DIR, 'conversations');
 const BRAINSTORM_DIR = process.env.AGENT_BRAINSTORM_DIR
   || [path.join(__dirname, '..', 'agent-brainstorm'), path.join(os.homedir(), 'claude-projects', 'agent-brainstorm'), path.join(os.homedir(), 'agent-brainstorm')]
@@ -235,7 +238,7 @@ function talkCard(v, started = '') {
     : v.status === 'done' ? `finished after ${said} turns`
     : v.current ? `${v.current.label} is writing (turn ${said + 1})` : `${said} turns so far`;
   return clean({
-    title: str(v.opener, 90), kind: 'conversation',
+    title: short(v.opener, 90), kind: 'conversation',
     stage: running ? 'explore' : 'review', mode: 'pair',
     agents: v.agents.map(a => markOf(a.id)), now,
     wait: v.status === 'waiting' ? 'the agents wait for your message' : '',
@@ -244,11 +247,29 @@ function talkCard(v, started = '') {
   }, 'talk-' + v.id.toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 57), 'talk');
 }
 
+/** A task started from the board for one agent, or one doing and one checking. @returns {Card} */
+function flowCard(v) {
+  const running = v.status === 'running';
+  const last = v.steps[v.steps.length - 1];
+  const doing = { work: 'is doing the work', check: 'is checking the work', fix: 'is fixing what the check found' };
+  const now = v.status === 'failed' ? `stopped by an error: ${str(v.error, 120)}`
+    : v.status === 'stopped' ? 'stopped'
+    : v.status === 'done' ? 'finished: ready to look at'
+    : last ? `${last.label} ${doing[last.role] || 'is working'}` : 'starting';
+  return clean({
+    title: short(v.task, 90), kind: 'task', stage: running ? 'make' : 'review', mode: v.mode,
+    agents: (v.mode === 'handoff' ? [v.agents[0], v.agents[1], v.agents[0]] : v.agents.slice(0, 1)).map(markOf), now,
+    stopped: v.status === 'failed' || v.status === 'stopped', updated: v.started,
+    history: v.started ? [{ at: v.started, text: 'task started' }] : [],
+  }, 'flow-' + v.id.toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 57), 'flow');
+}
+
 function serve() {
   const page = fs.readFileSync(path.join(__dirname, 'board.html'), 'utf8');
   const { loadConfig, fill, agentEnv, stamp } = require('./config');
   const { createTalks } = require('./talk');
   const talks = createTalks({ loadConfig, fill, agentEnv, stamp, dir: TALKS_DIR, savedDir: SAVED_DIR });
+  const flows = require('./board-flows').createFlows({ loadConfig, dir: FLOWS_DIR });
   /** @type {Map<string, string>} card id -> talk id */
   const talkIds = new Map();
   /** @type {Map<string, string>} talk id -> when it started */
@@ -260,7 +281,8 @@ function serve() {
   const TOKEN = crypto.randomBytes(24).toString('hex');
 
   const liveTalks = () => [...talkIds.values()].map(id => /** @type {[number, any]} */ (talks.get(id))).filter(([code]) => code === 200).map(([, v]) => v);
-  const allCards = () => [...liveTalks().map(v => talkCard(v, talkStarted.get(v.id))), ...readBoard()].sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
+  const flowCards = () => flows.list().map(flowCard);
+  const allCards = () => [...flowCards(), ...liveTalks().map(v => talkCard(v, talkStarted.get(v.id))), ...readBoard()].sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
 
   function options() {
     let talkAgents = [];
@@ -292,6 +314,10 @@ function serve() {
       talkIds.set(card.id, v.id);
       return [200, { id: card.id }];
     }
+    if (type === 'solo' || type === 'handoff') {
+      const [code, v] = /** @type {[number, any]} */ (flows.start({ mode: type, task: b.task, agents: b.agents }));
+      return code === 200 ? [200, { id: flowCard(v).id }] : [code, v];
+    }
     if (type === 'brainstorm') {
       const e = brainstormEngine();
       if (!e) return [400, { error: 'The brainstorm app was not found. Set AGENT_BRAINSTORM_DIR to its folder.' }];
@@ -316,7 +342,10 @@ function serve() {
     return [400, { error: 'Unknown kind of task.' }];
   }
 
+  const flowId = id => (flows.list().find(v => flowCard(v).id === id) || {}).id;
+
   function stop(id) {
+    if (flowId(id)) { flows.stop(flowId(id)); return [200, { ok: true }]; }
     if (talkIds.has(id)) { talks.stop(talkIds.get(id)); return [200, { ok: true }]; }
     if (bsRuns.has(id)) { bsRuns.get(id).stop(); return [200, { ok: true }]; }
     return [404, { error: 'Only work started from this board can be stopped here.' }];
@@ -324,6 +353,11 @@ function serve() {
 
   // What the agents are writing, for the card's panel.
   function detail(id) {
+    if (flowId(id)) {
+      const [, v] = /** @type {[number, any]} */ (flows.get(flowId(id)));
+      return [200, { canStop: v.status === 'running', opener: v.task,
+        items: v.steps.map(st => ({ who: markOf(st.agent), label: st.label, role: st.role, text: String(st.text || '').slice(-4000), live: st.status === 'running' })) }];
+    }
     if (talkIds.has(id)) {
       const [code, v] = /** @type {[number, any]} */ (talks.get(talkIds.get(id) || ''));
       if (code !== 200) return [404, { error: 'gone' }];
@@ -376,6 +410,7 @@ function serve() {
       let b;
       try { b = raw ? JSON.parse(raw) : {}; } catch { return json(400, { error: 'not JSON' }); }
       if (url.pathname === '/api/launch') return json(...launch(b));
+      if (url.pathname === '/api/suggest') return flows.suggest(b.task).then(r => json(...r), e => json(500, { error: String(e) }));
       if (url.pathname === '/api/stop') return json(...stop(String(b.id || '')));
       json(404, { error: 'not found' });
     });
@@ -388,4 +423,4 @@ if (require.main === module) {
   catch (e) { console.error(String(e instanceof Error ? e.message : e)); process.exit(1); }
 }
 
-module.exports = { STAGES, MODES, clean, brainstormCard, readBoard, applySet, talkCard };
+module.exports = { STAGES, MODES, clean, brainstormCard, readBoard, applySet, talkCard, flowCard };
