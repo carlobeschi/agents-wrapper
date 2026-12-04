@@ -91,7 +91,7 @@ const BRAINSTORM = {
 function brainstormCard(S, dirName) {
   if (!S || typeof S !== 'object' || !BRAINSTORM[S.phase]) return null;
   const [stage, mode, now] = BRAINSTORM[S.phase];
-  const open = (Array.isArray(S.questions) ? S.questions : []).filter(q => q && !q.answer).length;
+  const open = (Array.isArray(S.questions) ? S.questions : []).filter(q => q && !q.answered).length;
   const wait = open ? `${open === 1 ? 'a question' : open + ' questions'} from the agents`
     : S.phase === 'choose' ? 'pick the ideas to build' : '';
   return clean({
@@ -235,8 +235,15 @@ function findBrainstorm() {
   if (typeof saved === 'string' && fs.existsSync(path.join(saved, 'app', 'engine.js'))) return saved;
   const projects = path.join(os.homedir(), 'claude-projects');
   const near = [path.join(__dirname, '..', 'agent-brainstorm'), path.join(projects, 'agent-brainstorm'), path.join(os.homedir(), 'agent-brainstorm')];
-  return [...near, ...subdirs(projects), ...subdirs(projects).flatMap(subdirs), ...subdirs(path.join(__dirname, '..'))].find(isBrainstorm) || '';
+  // More than one copy (a fork next to the original, say): the one changed most recently, and the start line lists the others.
+  const mtime = d => { try { return fs.statSync(path.join(d, 'app', 'engine.js')).mtimeMs; } catch { return 0; } };
+  const found = [...new Set([...near, ...subdirs(projects), ...subdirs(projects).flatMap(subdirs), ...subdirs(path.join(__dirname, '..'))]
+    .map(d => path.resolve(d)))].filter(isBrainstorm).sort((x, y) => mtime(y) - mtime(x));
+  BRAINSTORM_OTHERS = found.slice(1);
+  return found[0] || '';
 }
+/** @type {string[]} other copies of the brainstorm app that were found and not used */
+let BRAINSTORM_OTHERS = [];
 const BRAINSTORM_DIR = findBrainstorm();
 const MAX_BODY = 64 * 1024;
 // Agent ids as the board colours them.
@@ -276,9 +283,10 @@ function flowCard(v) {
   const now = v.status === 'failed' ? `stopped by an error: ${str(v.error, 120)}`
     : v.status === 'stopped' ? 'stopped'
     : v.status === 'done' ? 'finished: ready to look at'
+    : v.status === 'waiting' ? 'finished: waiting for your review'
     : last ? `${last.label} ${doing[last.role] || 'is working'}` : 'starting';
   return clean({
-    title: short(v.task, 90), kind: 'task', stage: running ? 'make' : 'review', mode: v.mode,
+    title: short(v.task, 90), kind: 'task', stage: running ? 'make' : 'review', mode: v.mode, wait: v.status === 'waiting' ? 'your review' : '',
     agents: (v.mode === 'handoff' ? [v.agents[0], v.agents[1], v.agents[0]] : v.agents.slice(0, 1)).map(markOf), now,
     stopped: v.status === 'failed' || v.status === 'stopped', updated: v.started,
     history: v.started ? [{ at: v.started, text: 'task started' }] : [],
@@ -328,7 +336,7 @@ function serve() {
       return [200, { id }];
     }
     if (type === 'talk') {
-      const [code, v] = /** @type {[number, any]} */ (talks.start({ kind: 'talk', opener: b.opener, agents: b.agents, turns: b.turns }));
+      const [code, v] = /** @type {[number, any]} */ (talks.start({ kind: 'talk', opener: b.opener, agents: b.agents, turns: b.turns, free: b.free === true }));
       if (code !== 200) return [code, v];
       talkStarted.set(v.id, new Date().toISOString());
       const card = talkCard(v);
@@ -336,7 +344,7 @@ function serve() {
       return [200, { id: card.id }];
     }
     if (type === 'solo' || type === 'handoff') {
-      const [code, v] = /** @type {[number, any]} */ (flows.start({ mode: type, task: b.task, agents: b.agents }));
+      const [code, v] = /** @type {[number, any]} */ (flows.start({ mode: type, task: b.task, agents: b.agents, review: b.review === true }));
       return code === 200 ? [200, { id: flowCard(v).id }] : [code, v];
     }
     if (type === 'brainstorm') {
@@ -352,7 +360,8 @@ function serve() {
       let run;
       try {
         // On its own from start to end: no questions to the person, and the agents' vote picks what is built.
-        run = new e.Run({ problem, context: '', agents, ideas_per_agent: ideas, top, decide: 'agents', ask: false, help: false, blind: false,
+        // Questions (before the start and at any step) and the pick go through the card's panel.
+        run = new e.Run({ problem, context: '', agents, ideas_per_agent: ideas, top, decide: b.decide === 'me' ? 'me' : 'agents', ask: b.ask === true, help: b.ask === true, blind: false,
           build_minutes: Math.min(60, Math.max(1, Math.round(Number(b.build_minutes)) || 15)), research: 'off', instructions: 'claude', criteria: [], max_words: 0, out: RUNS_DIR });
       } catch (err) { return [400, { error: String(err instanceof Error ? err.message : err) }]; }
       const id = 'bs-' + run.S.id.toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 60);
@@ -376,13 +385,14 @@ function serve() {
   function detail(id) {
     if (flowId(id)) {
       const [, v] = /** @type {[number, any]} */ (flows.get(flowId(id)));
-      return [200, { canStop: v.status === 'running', opener: v.task,
+      return [200, { canStop: v.status === 'running' || v.status === 'waiting', opener: v.task, needs: v.status === 'waiting' ? { review: true } : null,
         items: v.steps.map(st => ({ who: markOf(st.agent), label: st.label, role: st.role, text: String(st.text || '').slice(-4000), live: st.status === 'running' })) }];
     }
     if (talkIds.has(id)) {
       const [code, v] = /** @type {[number, any]} */ (talks.get(talkIds.get(id) || ''));
       if (code !== 200) return [404, { error: 'gone' }];
       return [200, { canStop: v.status === 'running' || v.status === 'waiting', opener: v.opener,
+        needs: v.status === 'running' || v.status === 'waiting' ? { say: true, waiting: v.status === 'waiting' } : null,
         items: [...v.turns.map(m => ({ who: markOf(m.agent || 'you'), label: m.label || 'you', text: String(m.text || '').slice(-2000) })),
           ...(v.current ? [{ who: markOf(v.current.agent), label: v.current.label, text: String(v.current.text || '').slice(-2000), live: true }] : [])] }];
     }
@@ -390,12 +400,52 @@ function serve() {
     if (card && card.source === 'brainstorm') {
       const S = readJson(path.join(RUNS_DIR, id.slice(3), 'state.json')) || (bsRuns.get(id) && bsRuns.get(id).S);
       const ideas = S && Array.isArray(S.ideas) ? S.ideas : [];
-      const won = S && Array.isArray(S.winners) ? S.winners : [];
-      return [200, { canStop: bsRuns.has(id) && !['done', 'failed', 'stopped'].includes(S && S.phase), opener: card.title,
-        items: ideas.slice(0, 30).map(i => ({ who: markOf(i.agent || i.author || ''), label: (won.includes(i.id) ? '✓ ' : '') + str(i.title || i.idea || '', 120), text: str(i.what || i.text || '', 600) })) }];
+      const won = S && Array.isArray(S.winners) && S.phase !== 'choose' ? S.winners : [];
+      const live = bsRuns.has(id);
+      const qs = S && Array.isArray(S.questions) ? S.questions : [];
+      const mean = Object.fromEntries((S && Array.isArray(S.ranking) ? S.ranking : []).map(r => [r.id, r.mean]));
+      // What waits for the person, if this board started the run (it holds the run): open questions, the pick.
+      const open = live ? qs.filter(q => !q.answered).map(q => ({ id: q.id, from: markOf(q.agent), text: str(q.text, 1000) })) : [];
+      const pick = live && S.phase === 'choose' && !(S.human && S.human.pick)
+        ? { top: S.top, ideas: ideas.map(i => ({ id: i.id, who: markOf(i.agent), title: str(i.title, 160), what: str(i.what, 600), mean: mean[i.id] ?? null })) } : null;
+      const waits = qs.length && qs.some(q => !q.answered) || (S && S.phase === 'choose');
+      return [200, { canStop: live && !['done', 'failed', 'stopped'].includes(S && S.phase), opener: card.title,
+        needs: open.length || pick ? { questions: open, pick } : waits && !live ? { elsewhere: true } : null,
+        items: [
+          ...qs.filter(q => q.answered).map(q => ({ who: markOf(q.agent), label: q.agent, role: 'asked', text: `${str(q.text, 600)}\n→ ${q.answer || '(decide yourself)'}` })),
+          ...ideas.slice(0, 30).map(i => ({ who: markOf(i.agent || i.author || ''), label: (won.includes(i.id) ? '✓ ' : '') + str(i.title || i.idea || '', 120), text: str(i.what || i.text || '', 600) })),
+        ] }];
     }
     if (card) return [200, { canStop: false, opener: card.title, items: [] }];
     return [404, { error: 'no such card' }];
+  }
+
+  // The person's answer from a card's panel.
+  function act(b) {
+    const id = String(b.id || ''), action = String(b.action || '');
+    if (flowId(id)) {
+      if (action === 'approve') return flows.approve(flowId(id));
+      if (action === 'revise') return flows.revise(flowId(id), b.text);
+    }
+    if (talkIds.has(id) && action === 'say') {
+      const [code, v] = /** @type {[number, any]} */ (talks.get(talkIds.get(id) || ''));
+      if (code !== 200 || !['running', 'waiting'].includes(v.status)) return [409, { error: 'This conversation has ended.' }];
+      return talks.say(talkIds.get(id) || '', { text: String(b.text || '').slice(0, 8000) });
+    }
+    const run = bsRuns.get(id);
+    if (run && action === 'answer') {
+      const n = run.answer(b.answers && typeof b.answers === 'object' ? b.answers : {});
+      return n ? [200, { ok: true, answered: n }] : [400, { error: 'No open question with that id.' }];
+    }
+    if (run && action === 'pick') {
+      const e = brainstormEngine();
+      const err = e && e.setHuman ? e.setHuman(run.S, { pick: { ids: b.ids, why: b.why } }) : 'This brainstorm app cannot take a pick.';
+      if (err) return [400, { error: err }];
+      run.save();
+      if (run.chosen && run.S.human.pick) run.chosen();
+      return [200, { ok: true }];
+    }
+    return [400, { error: 'Nothing to do here.' }];
   }
 
   const server = http.createServer((req, res) => {
@@ -433,6 +483,7 @@ function serve() {
       if (url.pathname === '/api/launch') return json(...launch(b));
       if (url.pathname === '/api/suggest') return flows.suggest(b.task).then(r => json(...r), e => json(500, { error: String(e) }));
       if (url.pathname === '/api/stop') return json(...stop(String(b.id || '')));
+      if (url.pathname === '/api/act') return json(...act(b));
       json(404, { error: 'not found' });
     });
   });
@@ -440,7 +491,8 @@ function serve() {
     console.error(/** @type {any} */ (e).code === 'EADDRINUSE' ? `Port ${PORT} is taken: is the board already running? AGENT_BOARD_PORT picks another.` : String(e));
     process.exit(1);
   });
-  server.listen(PORT, '127.0.0.1', () => console.log(`Board on http://localhost:${PORT} (activities in ${BOARD_DIR}; brainstorm app: ${BRAINSTORM_DIR && brainstormEngine() ? BRAINSTORM_DIR : 'not found, set AGENT_BRAINSTORM_DIR'})`));
+  server.listen(PORT, '127.0.0.1', () => console.log(`Board on http://localhost:${PORT} (activities in ${BOARD_DIR}; brainstorm app: ${BRAINSTORM_DIR && brainstormEngine() ? BRAINSTORM_DIR : 'not found, set AGENT_BRAINSTORM_DIR'})`
+    + (BRAINSTORM_OTHERS.length ? `\n  other copies found, not used: ${BRAINSTORM_OTHERS.join(', ')}. AGENT_BRAINSTORM_DIR=<folder> picks one, and it is remembered.` : '')));
 }
 
 if (require.main === module) {

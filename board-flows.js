@@ -118,7 +118,7 @@ function createFlows({ loadConfig, dir }) {
   }
 
   const save = f => fs.writeFileSync(path.join(f.dir, 'flow.json'), JSON.stringify(view(f), null, 2));
-  const view = f => ({ id: f.id, mode: f.mode, task: f.task, agents: f.agents.map(a => a.id), status: f.status, error: f.error, started: f.started,
+  const view = f => ({ id: f.id, mode: f.mode, task: f.task, agents: f.agents.map(a => a.id), status: f.status, error: f.error, started: f.started, review: f.review,
     steps: f.steps.map(s => ({ agent: s.agent, label: s.label, role: s.role, text: s.text, status: s.status })) });
 
   function start(body) {
@@ -131,7 +131,7 @@ function createFlows({ loadConfig, dir }) {
     if (agents.some(a => !a) || !agents.length) return [400, { error: 'Unknown agent.' }];
     if (mode === 'handoff' && agents.length < 2) return [400, { error: 'Pick who does the work and who checks it.' }];
     const id = stamp() + '-' + crypto.randomBytes(2).toString('hex');
-    const f = { id, mode, task, agents: mode === 'solo' ? agents.slice(0, 1) : agents.slice(0, 2), status: 'running', error: '', started: new Date().toISOString(),
+    const f = { id, mode, task, agents: mode === 'solo' ? agents.slice(0, 1) : agents.slice(0, 2), status: 'running', error: '', started: new Date().toISOString(), review: !!body.review,
       steps: [], dir: path.join(dir, id), children: new Set(), stopped: false };
     fs.mkdirSync(f.dir, { recursive: true });
     flows.set(id, f);
@@ -171,7 +171,8 @@ function createFlows({ loadConfig, dir }) {
           ].join('\n'));
         }
       }
-      f.status = 'done';
+      // With "you review at the end", the work waits for the person's approval or notes.
+      f.status = f.review ? 'waiting' : 'done';
     } catch (e) {
       f.status = f.stopped ? 'stopped' : 'failed';
       if (!f.stopped) f.error = String(e instanceof Error ? e.message : e);
@@ -179,9 +180,34 @@ function createFlows({ loadConfig, dir }) {
     save(f);
   }
 
+  // The person's review: approve, or send notes back to the agent that did the work.
+  function approve(id) {
+    const f = flows.get(id);
+    if (!f) return [404, { error: 'No such task.' }];
+    if (f.status !== 'waiting') return [409, { error: 'This task is not waiting for you.' }];
+    f.status = 'done'; f.steps.push({ agent: 'you', label: 'You', role: 'approve', text: '', status: 'done' }); save(f);
+    return [200, view(f)];
+  }
+  function revise(id, note) {
+    const f = flows.get(id);
+    if (!f) return [404, { error: 'No such task.' }];
+    if (f.status !== 'waiting') return [409, { error: 'This task is not waiting for you.' }];
+    note = String(note || '').trim().slice(0, 4000);
+    if (!note) return [400, { error: 'Write what to change.' }];
+    const last = [...f.steps].reverse().find(s => s.agent !== 'you' && s.role !== 'check');
+    f.steps.push({ agent: 'you', label: 'You', role: 'notes', text: note, status: 'done' });
+    f.status = 'running'; save(f);
+    step(f, f.agents[0], 'fix', [
+      'You did the work below for the request below. The person who asked for it reviewed it and wrote notes. Change the work as the notes say.',
+      '', 'THE REQUEST', f.task, '', 'YOUR WORK', last ? last.text : '', '', 'THE PERSON\'S NOTES', note, '', 'Answer with the whole changed work.',
+    ].join('\n')).then(() => { f.status = 'waiting'; save(f); }, e => { f.status = f.stopped ? 'stopped' : 'failed'; if (!f.stopped) f.error = String(e instanceof Error ? e.message : e); save(f); });
+    return [200, view(f)];
+  }
+
   function stop(id) {
     const f = flows.get(id);
     if (!f) return [404, { error: 'No such task.' }];
+    if (f.status === 'waiting') { f.status = 'stopped'; save(f); return [200, view(f)]; }
     if (f.status !== 'running') return [200, view(f)];
     f.stopped = true;
     for (const c of f.children) killTree(c);
@@ -190,7 +216,7 @@ function createFlows({ loadConfig, dir }) {
 
   const get = id => flows.has(id) ? [200, view(flows.get(id))] : [404, { error: 'No such task.' }];
   const list = () => [...flows.values()].map(view);
-  return { suggest, start, stop, get, list };
+  return { suggest, start, stop, get, list, approve, revise };
 }
 
 module.exports = { createFlows, GUIDE, MODES, suggestPrompt, parseSuggestion, ruleSuggestion, runAgent };

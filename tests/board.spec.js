@@ -43,6 +43,8 @@ test.beforeAll(async () => {
         'esac'].join('\n'), 'x', '{prompt}'] },
       { id: 'antigravity', label: 'Antigravity CLI', headless: ['sh', '-c', 'case "$1" in *"Check the work"*) echo "1. The tie rule is missing.";; *) echo "Gemini says hello";; esac', 'x', '{prompt}'] },
       { id: 'slow', label: 'Slow', headless: ['sh', '-c', 'sleep 30; echo late'] },
+      // Hands the turn to the person, the first time only.
+      { id: 'asker', label: 'Asker', headless: ['sh', '-c', 'case "$1" in *"Go on"*) echo "Thanks, going on.";; *) printf "Over to you.\\nNext: person\\n";; esac', 'x', '{prompt}'] },
       { id: 'web', label: 'Web', type: 'url', url: 'https://example.com/?q={prompt}' },
     ],
   }));
@@ -151,7 +153,7 @@ test('new task: a conversation runs with the two agents, its card moves to Revie
   await page.click('#new');
   await page.click('dialog [data-type=talk]');
   // Only agents that can run headless are offered.
-  await expect(page.locator('dialog select').first().locator('option')).toHaveText(['Claude Code', 'Antigravity CLI', 'Slow']);
+  await expect(page.locator('dialog select').first().locator('option')).toHaveText(['Claude Code', 'Antigravity CLI', 'Slow', 'Asker']);
   await page.locator('dialog select').nth(1).selectOption('antigravity');
   await page.fill('#task', 'Plan a scene together.');
   await page.locator('dialog input[type=number]').fill('2');
@@ -190,6 +192,10 @@ test('new task: a brainstorm starts in the brainstorm app\'s engine and its card
   // An agent that is not installed cannot be picked.
   await expect(page.locator('dialog .pick[aria-disabled="true"]')).toHaveText('Mistral');
   await page.click('dialog .pick:has-text("Gemini")');
+  // On its own this time: no questions, the agents' vote decides.
+  await expect(page.locator('dialog .est')).toContainText('Circa 8 chiamate');
+  await page.click('dialog [data-opt=ask]');
+  await page.click('dialog [data-opt=decide]');
   await expect(page.locator('dialog .est')).toContainText('Circa 6 chiamate');
   await page.click('dialog .go');
   await expect(page.locator('dialog .err')).toHaveText('Write the problem first.');
@@ -228,6 +234,7 @@ test('new task: the board suggests a way of working, and the suggestion starts a
   await expect(page.locator('dialog .seg [aria-pressed="true"]')).toHaveAttribute('data-type', 'handoff');
   await expect(page.locator('dialog select').nth(1)).toHaveValue('antigravity');
   await expect(page.locator('dialog .est')).toHaveText('2 or 3 agent calls: the work, the check, and a fix if the check finds problems.');
+  await page.click('dialog [data-opt=review]');
   await page.click('dialog .go');
   const card = page.locator('.card', { hasText: 'Write the scoring rules for the next episode.' });
   await expect(page.locator('.col[data-stage="review"] .card', { hasText: 'Write the scoring rules' }).locator('.now')).toHaveText('finished: ready to look at', { timeout: 10000 });
@@ -243,8 +250,78 @@ test('new task: one agent alone', async ({ page }) => {
   await page.fill('#task', 'Riassumi la puntata in tre righe.');
   await page.click('dialog [data-type=solo]');
   await expect(page.locator('dialog .est')).toHaveText('1 chiamata a un agente.');
+  await page.click('dialog [data-opt=review]');
   await page.click('dialog .go');
   const card = page.locator('.card', { hasText: 'Riassumi la puntata' });
   await expect(card.locator('.now')).toHaveText('finito: pronto da guardare', { timeout: 10000 });
   await expect(card.locator('.mode')).toHaveText('da solo');
+});
+
+test('waiting for you: a brainstorm\'s question and pick are answered from the card\'s panel, and the run goes on', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('board-lang', 'en'));
+  await page.goto(BASE);
+  await page.click('#new');
+  await page.fill('#task', 'A title for the book');
+  await page.click('dialog [data-type=brainstorm]');
+  await page.click('dialog .go');
+  const card = page.locator('.card', { hasText: 'A title for the book' });
+  await expect(card.locator('.wait')).toHaveText('→ a question from the agents');
+  await page.locator('#waiting .chip', { hasText: 'A title for the book' }).click();
+  await card.click();
+  const needs = page.locator('#panel .needs');
+  await expect(needs.locator('h3')).toHaveText('A question for you');
+  await expect(needs.locator('.q p')).toHaveText('Who is it for?');
+  await needs.locator('textarea').fill('Twelve-year-olds');
+  await needs.locator('button.go').click();
+  // The answer is kept in the panel, and the run goes on until the person's pick.
+  await expect(page.locator('#panel .msg p').first()).toHaveText('Who is it for?\n→ Twelve-year-olds');
+  await expect(needs.locator('h3')).toHaveText('Pick the idea to build', { timeout: 10000 });
+  await expect(needs.locator('.idea')).toHaveCount(3);
+  await expect(needs.locator('.idea').nth(1).locator('.role')).toHaveText('average 7.0');
+  await needs.locator('.idea').nth(1).locator('input').check();
+  await needs.locator('button.go').click();
+  await expect(page.locator('.col[data-stage="review"] .card', { hasText: 'A title for the book' })).toBeVisible({ timeout: 10000 });
+  await expect(page.locator('#panel .msg .who').filter({ hasText: '✓' })).toHaveText(['✓ codex idea']);
+  await expect(page.locator('#panel .needs')).toHaveCount(0);
+});
+
+test('waiting for you: a task you review is sent back with notes, then approved', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('board-lang', 'en'));
+  await page.goto(BASE);
+  await page.click('#new');
+  await page.fill('#task', 'Draft the rules page.');
+  await page.click('dialog [data-type=solo]');
+  await page.click('dialog .go');
+  const card = page.locator('.card', { hasText: 'Draft the rules page.' });
+  await expect(card.locator('.wait')).toHaveText('→ your review', { timeout: 10000 });
+  await card.click();
+  const needs = page.locator('#panel .needs');
+  await expect(needs.locator('h3')).toHaveText('Your review');
+  await needs.locator('textarea').fill('Shorter, please.');
+  await needs.getByRole('button', { name: 'Send back with notes' }).click();
+  await expect(page.locator('#panel .msg .role')).toHaveText(['does the work', 'your notes', 'fixes'], { timeout: 10000 });
+  await expect(needs.locator('h3')).toHaveText('Your review');
+  await needs.getByRole('button', { name: 'Approve' }).click();
+  await expect(card.locator('.now')).toHaveText('finished: ready to look at');
+  await expect(card.locator('.wait')).toHaveCount(0);
+});
+
+test('waiting for you: an agent hands the turn to you, and your message lets the conversation go on', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('board-lang', 'en'));
+  await page.goto(BASE);
+  await page.click('#new');
+  await page.fill('#task', 'Talk about the ending.');
+  await page.click('dialog [data-type=talk]');
+  await page.locator('dialog select').first().selectOption('asker');
+  await page.locator('dialog input[type=number]').fill('3');
+  await page.click('dialog .go');
+  const card = page.locator('.card', { hasText: 'Talk about the ending.' });
+  await expect(card.locator('.wait')).toHaveText('→ the agents wait for your message', { timeout: 10000 });
+  await card.click();
+  const needs = page.locator('#panel .needs');
+  await expect(needs.locator('h3')).toHaveText('Your turn: the agents wait for you');
+  await needs.locator('textarea').fill('Go on, make it sad.');
+  await needs.locator('button.go').click();
+  await expect(page.locator('#panel .msg p')).toContainText(['Over to you.', 'Go on, make it sad.'], { timeout: 10000 });
+  await expect(card.locator('.wait')).toHaveCount(0, { timeout: 10000 });
 });

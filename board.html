@@ -104,6 +104,7 @@
   .est { margin-top: 12px; font-size: 12.5px; color: var(--soft); background: #f6f2ec; border-radius: 8px; padding: 8px 10px; }
   .err { color: #b3261e; font-size: 12.5px; min-height: 1em; margin-top: 8px; }
   .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+  .acts button:disabled { opacity: .5; }
   .acts button { font: inherit; border-radius: 8px; padding: 7px 14px; cursor: pointer; border: 1px solid var(--line); background: #fff; }
   .acts .go { background: var(--ink); color: #fff; border-color: var(--ink); font-weight: 600; }
   .acts .go:disabled { opacity: .5; cursor: default; }
@@ -131,6 +132,19 @@
   .spin { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #e5cfc2; border-top-color: var(--claude); animation: turn .8s linear infinite; margin-right: 8px; vertical-align: -2px; }
   @keyframes turn { to { transform: rotate(360deg) } }
   .msg .role { font-weight: 400; color: var(--soft); }
+  .needs { margin: 12px 0 4px; border: 1px solid #f0cdb9; background: #fdf1ea; border-radius: 12px; padding: 12px; animation: enter .45s var(--ease) both; }
+  .needs h3 { margin: 0 0 6px; font-size: 13.5px; color: var(--wait); }
+  .needs p { margin: 0 0 8px; font-size: 13px; white-space: pre-wrap; }
+  .needs .hint { color: var(--soft); font-size: 12px; }
+  .needs textarea { width: 100%; font: inherit; font-size: 13px; padding: 7px 9px; border: 1px solid #e8cdbd; border-radius: 8px; background: #fff; resize: vertical; }
+  .needs .q + .q { border-top: 1px solid #f0d8ca; margin-top: 10px; padding-top: 10px; }
+  .needs .who { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12.5px; margin-bottom: 4px; }
+  .needs .acts { margin-top: 8px; }
+  .needs .acts button { font-size: 12.5px; padding: 5px 12px; }
+  .idea { display: flex; gap: 8px; align-items: flex-start; padding: 7px 4px; border-top: 1px solid #f0d8ca; cursor: pointer; }
+  .idea input { margin-top: 3px; }
+  .idea small { display: block; color: var(--soft); font-size: 12px; }
+  .opt { display: flex !important; gap: 8px; align-items: center; color: var(--ink) !important; font-size: 13px !important; cursor: pointer; }
   .panel .none { color: var(--soft); font-size: 13px; margin-top: 12px; }
   @keyframes pop { from { opacity: 0; transform: translateY(10px) scale(.98) } to { opacity: 1; transform: none } }
   @media (prefers-reduced-motion: reduce) {
@@ -431,11 +445,17 @@ const L = {
     suggested: 'Suggested:', by: 'suggested by', byRule: 'a rule of thumb, no agent asked', use: 'Use this', how: 'How to work on it',
     who: 'Agent', doer: 'Does the work', checker: 'Checks it', kind: 'Kind (book, show, video…)',
     estSolo: '1 agent call.', estHandoff: '2 or 3 agent calls: the work, the check, and a fix if the check finds problems.',
-    roles: { work: 'does the work', check: 'checks', fix: 'fixes' },
+    roles: { work: 'does the work', check: 'checks', fix: 'fixes', notes: 'your notes', approve: 'approved', asked: 'asked you' },
+    aQuestion: 'A question for you', questions: n => `${n} questions for you`, answerHere: 'Your answer', decideYourself: 'Decide yourselves', answer: 'Answer',
+    pick: 'Build these', pickTitle: n => n === 1 ? 'Pick the idea to build' : `Pick up to ${n} ideas to build`, pickHint: 'The agents\' votes are shown as an average; the choice is yours.', average: 'average',
+    yourTurn: 'Your turn: the agents wait for you', joinIn: 'Write to the agents', writeToAgents: 'Your message joins the conversation at the next turn', send: 'Send',
+    reviewTitle: 'Your review', reviewHint: 'Approve it, or write what to change and send it back.', notesHere: 'What to change', sendBack: 'Send back with notes', approve: 'Approve',
+    elsewhere: 'This work was started outside the board: answer it in the app where it runs.',
+    optAsk: 'The agents may ask you questions, before and during', optDecide: 'You choose which ideas get built', optFree: 'The agents may hand the turn to you', optReview: 'You review it at the end',
     agents: 'Agents', first: 'Speaks first', second: 'Replies', turns: 'Turns',
     ideasPer: 'Ideas each', top: 'Ideas to build', minutes: 'Minutes per build',
     estIdea: 'Free: no agent runs.', estTalk: n => `${n} agent calls, one per turn, on your subscriptions.`,
-    estBs: (n, k) => `About ${3 * n} agent calls (${n} for ideas, ${n} for the vote, ${n} for building ${k === 1 ? 'the winning idea' : `the ${k} winning ideas`}), on your subscriptions. It runs on its own: no questions to you, the agents' vote picks what is built.`,
+    estBs: (n, k, ask) => `About ${3 * n + (ask ? n : 0)} agent calls (${ask ? `${n} for their questions, ` : ''}${n} for ideas, ${n} for the vote, ${n} for building ${k === 1 ? 'the winning idea' : `the ${k} winning ideas`}), on your subscriptions.`,
     noBs: 'The brainstorm app was not found (looked next to this folder and two levels down in ~/claude-projects). Start the board once with AGENT_BRAINSTORM_DIR=<its folder> node board.js: it remembers it after that.',
     notInstalled: 'not installed', stop: 'Stop', close: 'Close', nothing: 'Nothing written yet.', you: 'You',
     onlyHere: 'Started elsewhere: open it where it runs.',
@@ -447,18 +467,24 @@ const L = {
     suggested: 'Suggerito:', by: 'suggerito da', byRule: 'una regola semplice, nessun agente interpellato', use: 'Usa questo', how: 'Come lavorarci',
     who: 'Agente', doer: 'Fa il lavoro', checker: 'Lo controlla', kind: 'Tipo (libro, show, video…)',
     estSolo: '1 chiamata a un agente.', estHandoff: '2 o 3 chiamate: il lavoro, il controllo e una correzione se il controllo trova problemi.',
-    roles: { work: 'fa il lavoro', check: 'controlla', fix: 'corregge' },
+    roles: { work: 'fa il lavoro', check: 'controlla', fix: 'corregge', notes: 'le tue note', approve: 'approvato', asked: 'ti ha chiesto' },
+    aQuestion: 'Una domanda per te', questions: n => `${n} domande per te`, answerHere: 'La tua risposta', decideYourself: 'Decidete voi', answer: 'Rispondi',
+    pick: 'Costruite queste', pickTitle: n => n === 1 ? 'Scegli l\'idea da costruire' : `Scegli fino a ${n} idee da costruire`, pickHint: 'Il voto degli agenti è mostrato come media; la scelta è tua.', average: 'media',
+    yourTurn: 'Tocca a te: gli agenti ti aspettano', joinIn: 'Scrivi agli agenti', writeToAgents: 'Il tuo messaggio entra nella conversazione al prossimo turno', send: 'Invia',
+    reviewTitle: 'La tua revisione', reviewHint: 'Approva, oppure scrivi cosa cambiare e rimandalo indietro.', notesHere: 'Cosa cambiare', sendBack: 'Rimanda con note', approve: 'Approva',
+    elsewhere: 'Questo lavoro è partito fuori dalla bacheca: rispondi nell\'app dove gira.',
+    optAsk: 'Gli agenti possono farti domande, prima e durante', optDecide: 'Scegli tu quali idee costruire', optFree: 'Gli agenti possono passarti la parola', optReview: 'Alla fine rivedi tu',
     agents: 'Agenti', first: 'Parla per primo', second: 'Risponde', turns: 'Turni',
     ideasPer: 'Idee ciascuno', top: 'Idee da costruire', minutes: 'Minuti per costruzione',
     estIdea: 'Gratis: non parte nessun agente.', estTalk: n => `${n} chiamate agli agenti, una per turno, sui tuoi abbonamenti.`,
-    estBs: (n, k) => `Circa ${3 * n} chiamate agli agenti (${n} per le idee, ${n} per il voto, ${n} per costruire ${k === 1 ? 'l\'idea vincente' : `le ${k} idee vincenti`}), sui tuoi abbonamenti. Va avanti da solo: nessuna domanda a te, sceglie il voto degli agenti.`,
+    estBs: (n, k, ask) => `Circa ${3 * n + (ask ? n : 0)} chiamate agli agenti (${ask ? `${n} per le loro domande, ` : ''}${n} per le idee, ${n} per il voto, ${n} per costruire ${k === 1 ? 'l\'idea vincente' : `le ${k} idee vincenti`}), sui tuoi abbonamenti.`,
     noBs: 'Non trovo l\'app brainstorm (ho guardato accanto a questa cartella e due livelli dentro ~/claude-projects). Avvia la bacheca una volta con AGENT_BRAINSTORM_DIR=<la sua cartella> node board.js: poi se la ricorda.',
     notInstalled: 'non installato', stop: 'Ferma', close: 'Chiudi', nothing: 'Ancora niente di scritto.', you: 'Tu',
     onlyHere: 'Avviato altrove: aprilo dove gira.',
   },
 };
 const TOKEN = document.querySelector('meta[name="board-token"]').content;
-let form = { type: 'solo', task: '', kind: '', a: '', b: '', turns: 6, picks: [], ideas: 2, top: 1, minutes: 15, sug: null, asking: false };
+let form = { type: 'solo', task: '', kind: '', a: '', b: '', turns: 6, picks: [], ideas: 2, top: 1, minutes: 15, sug: null, asking: false, ask: true, decide: true, free: true, review: true };
 let opts = null, pendingFocus = null;
 
 async function post(url, body) {
@@ -518,19 +544,20 @@ function drawNew(error) {
       g.note ? h('p', { class: 'note' }, g.note) : null,
       h('button', { type: 'button', class: 'use', onclick: useSuggestion }, l.use));
   }
+  const opt = (key, label) => h('label', { class: 'opt' }, h('input', { type: 'checkbox', checked: f[key], 'data-opt': key, onchange: e => { f[key] = e.target.checked; est(); } }), label);
   let body = [], estText = h('div', { class: 'est', id: 'est' }), canGo = true;
   if (f.type === 'idea') body = [field(l.kind, withVal(input('kind', {}), f.kind))];
-  else if (f.type === 'solo') { body = [field(l.who, select('a'))]; canGo = opts.talk.agents.length > 0; }
-  else if (f.type === 'handoff') { body = [h('div', { class: 'row' }, field(l.doer, select('a')), field(l.checker, select('b')))]; canGo = opts.talk.agents.length > 1; }
+  else if (f.type === 'solo') { body = [field(l.who, select('a')), opt('review', l.optReview)]; canGo = opts.talk.agents.length > 0; }
+  else if (f.type === 'handoff') { body = [h('div', { class: 'row' }, field(l.doer, select('a')), field(l.checker, select('b'))), opt('review', l.optReview)]; canGo = opts.talk.agents.length > 1; }
   else if (f.type === 'talk') {
-    body = [h('div', { class: 'row' }, field(l.first, select('a')), field(l.second, select('b')), field(l.turns, withVal(input('turns', { type: 'number', min: 1, max: 30 }), f.turns)))];
+    body = [h('div', { class: 'row' }, field(l.first, select('a')), field(l.second, select('b')), field(l.turns, withVal(input('turns', { type: 'number', min: 1, max: 30 }), f.turns))), opt('free', l.optFree)];
     canGo = opts.talk.agents.length > 0;
   } else {
     if (!opts.brainstorm.available) { body = [h('p', { class: 'est' }, l.noBs)]; canGo = false; estText = null; }
     else body = [h('label', {}, l.agents),
       h('div', { class: 'picks' }, opts.brainstorm.agents.map(a => h('span', { class: 'pick', role: 'button', tabindex: 0, 'aria-pressed': String(f.picks.includes(a.id)), 'aria-disabled': String(!a.available), title: a.available ? '' : l.notInstalled,
         onclick: () => { if (!a.available) return; f.picks = f.picks.includes(a.id) ? f.picks.filter(x => x !== a.id) : [...f.picks, a.id]; drawNew(); } }, dotFor(a.mark), a.label))),
-      h('div', { class: 'row' }, field(l.ideasPer, withVal(input('ideas', { type: 'number', min: 1, max: 5 }), f.ideas)), field(l.top, withVal(input('top', { type: 'number', min: 1, max: 5 }), f.top)), field(l.minutes, withVal(input('minutes', { type: 'number', min: 1, max: 60 }), f.minutes)))];
+      h('div', { class: 'row' }, field(l.ideasPer, withVal(input('ideas', { type: 'number', min: 1, max: 5 }), f.ideas)), field(l.top, withVal(input('top', { type: 'number', min: 1, max: 5 }), f.top)), field(l.minutes, withVal(input('minutes', { type: 'number', min: 1, max: 60 }), f.minutes))), opt('ask', l.optAsk), opt('decide', l.optDecide)];
   }
   const go = h('button', { type: 'button', class: 'go', disabled: !canGo, onclick: launchIt }, f.type === 'idea' ? l.add : l.start);
   $('dlg').replaceChildren(h('div', { class: 'dlg' },
@@ -549,15 +576,15 @@ function est() {
   const e = $('est'); if (!e) return;
   const l = L[lang], f = form;
   e.textContent = f.type === 'idea' ? l.estIdea : f.type === 'solo' ? l.estSolo : f.type === 'handoff' ? l.estHandoff
-    : f.type === 'talk' ? l.estTalk(Math.max(1, Math.min(30, f.turns || 1))) : l.estBs(f.picks.length, Math.max(1, f.top || 1));
+    : f.type === 'talk' ? l.estTalk(Math.max(1, Math.min(30, f.turns || 1))) : l.estBs(f.picks.length, Math.max(1, f.top || 1), f.ask);
 }
 async function launchIt() {
   const f = form;
   const body = f.type === 'idea' ? { type: 'idea', title: f.task.split('\n')[0], kind: f.kind, now: f.task.split('\n').slice(1).join(' ') }
-    : f.type === 'solo' ? { type: 'solo', task: f.task, agents: [f.a] }
-    : f.type === 'handoff' ? { type: 'handoff', task: f.task, agents: [f.a, f.b] }
-    : f.type === 'talk' ? { type: 'talk', agents: [f.a, f.b], opener: f.task, turns: f.turns }
-    : { type: 'brainstorm', problem: f.task, agents: f.picks, ideas_per_agent: f.ideas, top: f.top, build_minutes: f.minutes };
+    : f.type === 'solo' ? { type: 'solo', task: f.task, agents: [f.a], review: f.review }
+    : f.type === 'handoff' ? { type: 'handoff', task: f.task, agents: [f.a, f.b], review: f.review }
+    : f.type === 'talk' ? { type: 'talk', agents: [f.a, f.b], opener: f.task, turns: f.turns, free: f.free }
+    : { type: 'brainstorm', problem: f.task, agents: f.picks, ideas_per_agent: f.ideas, top: f.top, build_minutes: f.minutes, ask: f.ask, decide: f.decide ? 'me' : 'agents' };
   try {
     const r = await post('/api/launch', body);
     $('dlg').close();
@@ -576,25 +603,93 @@ function openPanel(id) {
   clearInterval(panelTimer); panelTimer = setInterval(loadPanel, 2000);
 }
 function closePanel() { panelId = null; clearInterval(panelTimer); $('panel').classList.remove('open'); }
+// The panel has three parts, each redrawn only when its own content changes, so an answer
+// being typed is never wiped by the agents' text arriving underneath.
+let panelParts = {};
 async function loadPanel() {
   if (!panelId) return;
   let d;
   try { const r = await fetch('/api/detail?id=' + encodeURIComponent(panelId)); d = await r.json(); if (!r.ok) throw new Error(d.error); } catch { return; }
-  const text = JSON.stringify(d) + lang;
-  if (text === panelJson) return;
-  panelJson = text;
   const l = L[lang], c = data && data.cards.find(x => x.id === panelId);
   const pane = $('panel');
-  const atBottom = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 30;
-  pane.replaceChildren(...[
+  if (!pane.querySelector('#p-needs') || panelJson !== panelId + lang) {
+    panelJson = panelId + lang; panelParts = {};
+    pane.replaceChildren(h('div', { id: 'p-head' }), h('div', { id: 'p-needs' }), h('div', { id: 'p-body' }));
+  }
+  const part = (key, value, draw) => {
+    const j = JSON.stringify(value);
+    if (panelParts[key] === j) return;
+    panelParts[key] = j;
+    $(key).replaceChildren(...[draw()].flat().filter(Boolean));
+  };
+  part('p-head', [c && c.title, c && c.mode, c && c.agents, c && c.stopped, d.canStop, d.opener], () => [
     h('header', {}, h('h2', {}, c ? c.title : d.opener), h('button', { type: 'button', class: 'x', 'aria-label': l.close, onclick: closePanel }, '×')),
     c && c.agents.length ? h('div', { class: 'flow' }, h('span', { class: 'mode' }, T[lang].modes[c.mode]), flowSvg(c)) : null,
-    d.canStop ? h('button', { type: 'button', class: 'stopbtn', onclick: async () => { try { await post('/api/stop', { id: panelId }); poll(); loadPanel(); } catch { /* shown on next poll */ } } }, l.stop) : null,
-    d.items.length ? d.items.map(m => h('div', { class: 'msg' + (m.live ? ' live' : '') },
-      h('div', { class: 'who' }, m.who === 'you' ? h('span', { class: 'dot', style: 'border:1.5px solid var(--ink);background:#fff' }) : dotFor(m.who), m.who === 'you' ? l.you : m.label, m.role ? h('small', { class: 'role' }, l.roles[m.role] || m.role) : null),
-      m.text ? h('p', {}, m.text) : null))
-      : h('p', { class: 'none' }, c && c.source === 'file' ? (c.now || l.nothing) : l.nothing)].flat().filter(Boolean));
-  if (atBottom) pane.scrollTop = pane.scrollHeight;
+    d.canStop ? h('button', { type: 'button', class: 'stopbtn', onclick: async () => { try { await post('/api/stop', { id: panelId }); poll(); loadPanel(); } catch { /* shown on next poll */ } } }, l.stop) : null]);
+  part('p-needs', d.needs || null, () => needsBox(d.needs));
+  const atBottom = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 30;
+  part('p-body', d.items, () => d.items.length ? d.items.map(m => h('div', { class: 'msg' + (m.live ? ' live' : '') },
+    h('div', { class: 'who' }, m.who === 'you' ? h('span', { class: 'dot', style: 'border:1.5px solid var(--ink);background:#fff' }) : dotFor(m.who), m.who === 'you' ? l.you : m.label, m.role ? h('small', { class: 'role' }, l.roles[m.role] || m.role) : null),
+    m.text ? h('p', {}, m.text) : null))
+    : h('p', { class: 'none' }, c && c.source === 'file' ? (c.now || l.nothing) : l.nothing));
+  if (atBottom && !pane.contains(document.activeElement)) pane.scrollTop = pane.scrollHeight;
+}
+
+// What the work needs from the person, and the way to give it.
+async function act(body, box) {
+  const err = box.querySelector('.err');
+  box.querySelectorAll('button').forEach(b => { b.disabled = true; });
+  try { await post('/api/act', { id: panelId, ...body }); panelParts['p-needs'] = ''; poll(); loadPanel(); }
+  catch (e) { if (err) err.textContent = e.message; box.querySelectorAll('button').forEach(b => { b.disabled = false; }); }
+}
+function needsBox(n) {
+  if (!n) return null;
+  const l = L[lang];
+  const box = h('section', { class: 'needs' });
+  const err = h('div', { class: 'err' });
+  if (n.elsewhere) { box.append(h('p', {}, l.elsewhere)); return box; }
+  if (n.questions && n.questions.length) {
+    box.append(h('h3', {}, n.questions.length === 1 ? l.aQuestion : l.questions(n.questions.length)));
+    for (const q of n.questions) {
+      const ta = h('textarea', { rows: 3, placeholder: l.answerHere });
+      box.append(h('div', { class: 'q' },
+        h('div', { class: 'who' }, dotFor(q.from), NAMES[q.from] || q.from), h('p', {}, q.text), ta,
+        h('div', { class: 'acts' },
+          h('button', { type: 'button', onclick: () => act({ action: 'answer', answers: { [q.id]: '' } }, box) }, l.decideYourself),
+          h('button', { type: 'button', class: 'go', onclick: () => act({ action: 'answer', answers: { [q.id]: ta.value } }, box) }, l.answer))));
+    }
+  }
+  if (n.pick) {
+    const chosen = new Set();
+    const go = h('button', { type: 'button', class: 'go', disabled: true }, l.pick);
+    box.append(h('h3', {}, l.pickTitle(n.pick.top)));
+    box.append(h('p', { class: 'hint' }, l.pickHint));
+    for (const i of n.pick.ideas) {
+      const row = h('label', { class: 'idea' },
+        h('input', { type: 'checkbox', onchange: e => {
+          if (e.target.checked) { if (chosen.size >= n.pick.top) { e.target.checked = false; return; } chosen.add(i.id); } else chosen.delete(i.id);
+          go.disabled = !chosen.size;
+        } }),
+        h('span', {}, h('span', { class: 'who' }, dotFor(i.who), i.title, i.mean != null ? h('small', { class: 'role' }, `${l.average} ${i.mean.toFixed(1)}`) : null), i.what ? h('small', {}, i.what) : null));
+      box.append(row);
+    }
+    go.addEventListener('click', () => act({ action: 'pick', ids: [...chosen] }, box));
+    box.append(h('div', { class: 'acts' }, go));
+  }
+  if (n.say) {
+    const ta = h('textarea', { rows: 3, placeholder: l.writeToAgents });
+    box.append(h('h3', {}, n.waiting ? l.yourTurn : l.joinIn), ta,
+      h('div', { class: 'acts' }, h('button', { type: 'button', class: 'go', onclick: () => act({ action: 'say', text: ta.value }, box) }, l.send)));
+  }
+  if (n.review) {
+    const ta = h('textarea', { rows: 3, placeholder: l.notesHere });
+    box.append(h('h3', {}, l.reviewTitle), h('p', { class: 'hint' }, l.reviewHint), ta,
+      h('div', { class: 'acts' },
+        h('button', { type: 'button', onclick: () => act({ action: 'revise', text: ta.value }, box) }, l.sendBack),
+        h('button', { type: 'button', class: 'go', onclick: () => act({ action: 'approve' }, box) }, l.approve)));
+  }
+  box.append(err);
+  return box;
 }
 $('new').addEventListener('click', openNew);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && panelId && !$('dlg').open) closePanel(); });
