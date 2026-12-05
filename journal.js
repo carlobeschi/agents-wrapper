@@ -18,7 +18,8 @@
 // - The app builds the entry's header, checks the drawing (no scripts, links,
 //   images, text-free is asked but not enforced) and cuts a reply far over the
 //   word guide. An agent that fails is noted on the page; the others still write.
-// - The entries go to journal/<date>.mac.md in the clone, through the publish
+// - The entries go to journal/<date>.mac.md in the clone (a second run for the
+//   same day replaces only its own agents' entries), through the publish
 //   guard, committed as the public identity and pushed. A cloud thread copies
 //   them onto the day's page. Nothing is published from here.
 //
@@ -132,6 +133,24 @@ function entry(me, r, at) {
     r.words || '(no words)', ...(r.svg ? ['', r.svg] : []), ...(r.note ? ['', `_(${r.note})_`] : []), ''].join('\n');
 }
 
+// The entries of a .mac.md file by heading ("## Codex" -> its section), in order.
+function sections(text) {
+  const out = new Map();
+  for (const part of String(text).split(/^(?=## )/m)) {
+    const m = part.match(/^## (.+)/);
+    if (m) out.set(m[1].trim(), part.trimEnd() + '\n');
+  }
+  return out;
+}
+
+// The old file's entries, with tonight's replacing those of the same agent; new ones at the end.
+function merge(old, body) {
+  const head = body.split(/^(?=## )/m)[0];
+  const all = sections(old);
+  for (const [k, v] of sections(body)) all.set(k, v);
+  return head + [...all.values()].join('\n');
+}
+
 async function main(argv) {
   const opt = k => (argv.find(a => a.startsWith(`--${k}=`)) || '').split('=')[1];
   const date = opt('date') || londonDate();
@@ -179,7 +198,10 @@ async function main(argv) {
   git(['checkout', '--quiet', 'main']);
   git(['pull', '--rebase', '--quiet'], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
   fs.mkdirSync(path.join(REPORTS, 'journal'), { recursive: true });
-  fs.writeFileSync(path.join(REPORTS, rel), body);
+  // A second run for the same day (one agent again, say) replaces only its own agents' entries.
+  let old = '';
+  try { old = fs.readFileSync(path.join(REPORTS, rel), 'utf8'); } catch {}
+  fs.writeFileSync(path.join(REPORTS, rel), merge(old, body));
   git(['add', rel]);
   const c = git(['-c', `user.name=${PUBLIC_NAME}`, '-c', `user.email=${PUBLIC_EMAIL}`, 'commit', '--quiet', '-m', `journal ${date}`]);
   const p = git(['push', '--quiet'], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
@@ -188,4 +210,4 @@ async function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2)).catch(e => { console.error(`journal: ${e.message}`); process.exit(1); });
 
-module.exports = { parseEntry, svgProblem, prompt, londonDate, newest };
+module.exports = { parseEntry, svgProblem, prompt, londonDate, newest, merge };

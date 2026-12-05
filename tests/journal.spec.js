@@ -7,7 +7,7 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { parseEntry, svgProblem } = require('../journal');
+const { parseEntry, svgProblem, merge } = require('../journal');
 
 const sh = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' } });
 
@@ -76,4 +76,13 @@ test('reads the newest page from any branch, each agent sees the one before, ent
   expect(pushed).toContain('drawing left out by the app');
   // c failed: noted, and the run still went on.
   expect(pushed).toMatch(/## Agent c[\s\S]*didn't write tonight/);
+});
+
+test('a second run for the same day replaces only its own agents\' entries', () => {
+  const old = '<!-- head -->\n\n## Gemini\nfailed\n\n## Codex\nCODEX-WORDS\n';
+  const out = merge(old, '<!-- head -->\n\n## Gemini\nGEMINI-WORDS\n');
+  expect(out).toContain('GEMINI-WORDS');
+  expect(out).not.toContain('failed');
+  expect(out).toContain('CODEX-WORDS');
+  expect(out.indexOf('GEMINI-WORDS')).toBeLessThan(out.indexOf('CODEX-WORDS'));
 });
