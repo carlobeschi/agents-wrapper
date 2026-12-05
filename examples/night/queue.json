@@ -4,8 +4,20 @@
   "min_minutes": 20,
   "claude_budget": 750,
   "claude_budget_note": "Claude Code calls one night may use (14 Nov, first guess: rules-author ~110 + study-15a ~500 + room for study-10's strong cells). Each job's claude_calls is a rough estimate for one night; the morning report shows the real count, so tune both from there.",
-  "paused_note": "14 Nov 2026: Carlo paused every experiment (only The Motion goes on, and it does not run from this queue). Every job is off; state.json keeps what each one finished, so setting a job's \"enabled\" back to true resumes it. The night then writes \"Coda in pausa\" in the morning report and stops. 20 Nov: influence-actions turned on (Carlo 'ok go'), the only exception. 20 Nov: alphaxiv-judges on too (Carlo 'si vai'), short, no Claude calls. 21 Nov: coding-choices on (study 17 phase 1, Carlo 'Ok'). 29 Nov: Carlo moved all research to another lab; every job is off again, and no experiment runs from this queue.",
+  "paused_note": "14 Nov 2026: Carlo paused every experiment (only The Motion goes on, and it does not run from this queue). Every job is off; state.json keeps what each one finished, so setting a job's \"enabled\" back to true resumes it. The night then writes \"Coda in pausa\" in the morning report and stops. 20 Nov: influence-actions turned on (Carlo 'ok go'), the only exception. 20 Nov: alphaxiv-judges on too (Carlo 'si vai'), short, no Claude calls. 21 Nov: coding-choices on (study 17 phase 1, Carlo 'Ok'). 29 Nov: Carlo moved all research to another lab; every job is off again, and no experiment runs from this queue. 5 Dec: the agents' journal job runs every night (Carlo chose it 5 Dec); it is not an experiment, and nothing else is on.",
   "jobs": [
+    {
+      "name": "agents-journal",
+      "enabled": true,
+      "every_night": true,
+      "cmd": [
+        "node",
+        "journal.js"
+      ],
+      "claude_calls": 0,
+      "max_minutes": 30,
+      "note": "The agents' journal (Carlo 5 Dec): Codex and Gemini read the day's page and write about 50 words and a small drawing each; pushed to the private reports clone. Two calls a night, no Claude calls. Not an experiment."
+    },
     {
       "name": "alphaxiv-judges",
       "enabled": false,

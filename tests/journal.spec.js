@@ -1,0 +1,79 @@
+// @ts-check
+// The agents' journal, evening step (journal.js): fake agents read the day's
+// page from the private reports clone (on whichever branch changed it last),
+// write a few words and a drawing each, and the entries are pushed to main.
+const { test, expect } = require('@playwright/test');
+const { execFileSync } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { parseEntry, svgProblem } = require('../journal');
+
+const sh = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' } });
+
+// a: writes and draws, and says what it saw on the page. b: a drawing with a script. c: fails.
+const fake = name => ['sh', '-c', `case "$1" in
+  *"CLAUDE-ENTRY"*) seen=saw-claude;; *) seen=no-claude;; esac
+case "$1" in *"Agent-a-wrote"*) seen2=saw-a;; *) seen2=no-a;; esac
+case "${name}" in
+  a) printf 'Agent-a-wrote a quiet day %s %s\\n\\n<svg viewBox="0 0 200 200"><circle cx="50" cy="50" r="10"/></svg>\\n' "$seen" "$seen2";;
+  b) printf '## Heading\\nB words %s\\n<svg viewBox="0 0 200 200"><script>alert(1)</script></svg>\\n' "$seen2";;
+  c) exit 7;;
+esac`, 'x', '{prompt}'];
+
+test('parseEntry keeps words and a plain drawing, refuses scripts and links, cuts a long reply', () => {
+  const ok = parseEntry('Hello there.\n\n```svg\n<svg viewBox="0 0 200 200">\n<rect width="5" height="5"/>\n</svg>\n```');
+  expect(ok).toMatchObject({ words: 'Hello there.', note: '', n: 2 });
+  expect(ok.svg).toBe('<svg viewBox="0 0 200 200"> <rect width="5" height="5"/> </svg>');
+  expect(svgProblem('<svg><a href="https://x">x</a></svg>')).toContain('link');
+  expect(svgProblem('<svg><rect onclick="x()"/></svg>')).toContain('event handler');
+  expect(svgProblem('<svg><image src="x"/></svg>')).toContain('image');
+  expect(parseEntry('just words').note).toBe('no drawing in the reply');
+  const long = parseEntry(Array(150).fill('w').join(' '));
+  expect(long.note).toContain('cut by the app at 100 words, ran to 150');
+});
+
+test('reads the newest page from any branch, each agent sees the one before, entries pushed to main', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'journal-'));
+  const home = path.join(root, 'home');
+  fs.mkdirSync(home);
+  // The private reports repository, a cloud thread's clone that pushed the page on its own branch, and the Mac's clone.
+  const origin = path.join(root, 'origin.git');
+  execFileSync('git', ['init', '--quiet', '--bare', '-b', 'main', origin]);
+  const cloud = path.join(root, 'cloud');
+  execFileSync('git', ['clone', '--quiet', origin, cloud]);
+  sh(cloud, 'checkout', '--quiet', '-b', 'main');
+  fs.writeFileSync(path.join(cloud, 'latest.md'), 'night\n');
+  sh(cloud, 'add', '.'); sh(cloud, 'commit', '--quiet', '-m', 'first'); sh(cloud, 'push', '--quiet', '-u', 'origin', 'main');
+  const reports = path.join(home, 'night-reports');
+  execFileSync('git', ['clone', '--quiet', origin, reports]);
+  sh(cloud, 'checkout', '--quiet', '-b', 'claude/thread-x');
+  fs.mkdirSync(path.join(cloud, 'journal'));
+  fs.writeFileSync(path.join(cloud, 'journal', 'README.md'), 'RULES-OF-THE-JOURNAL\n');
+  fs.writeFileSync(path.join(cloud, 'journal', '2026-12-05.md'), '# 5 December 2026\n\n## Claude\nCLAUDE-ENTRY\n');
+  sh(cloud, 'add', '.'); sh(cloud, 'commit', '--quiet', '-m', 'page'); sh(cloud, 'push', '--quiet', '-u', 'origin', 'claude/thread-x');
+
+  fs.writeFileSync(path.join(home, 'agents.json'), JSON.stringify({ agents: ['a', 'b', 'c'].map(n => ({ id: n, label: `Agent ${n}`, headless: fake(n) })) }));
+  const out = execFileSync('node', [path.join(__dirname, '..', 'journal.js'), '--date=2026-12-05', '--agents=a,b,c'],
+    { env: { ...process.env, AGENT_DISPATCH_HOME: home, AGENT_DISPATCH_RETRY_MS: '0', HOME: home }, encoding: 'utf8' });
+  expect(out).toContain('pushed');
+  const dir = out.match(/Run folder: (.+)/)[1].trim();
+  // 5 Dec is odd: the order stays a, b, c.
+  const p = fs.readFileSync(path.join(dir, 'steps', 'a.prompt.md'), 'utf8');
+  expect(p).toContain('RULES-OF-THE-JOURNAL');
+  expect(p).toContain('CLAUDE-ENTRY');
+  expect(p).toContain('no card names you');
+
+  sh(cloud, 'fetch', '--quiet', 'origin');
+  const pushed = sh(cloud, 'show', 'origin/main:journal/2026-12-05.mac.md');
+  expect(pushed).toContain('## Agent a');
+  expect(pushed).toContain('Agent-a-wrote a quiet day saw-claude no-a');
+  expect(pushed).toContain('<svg viewBox="0 0 200 200"><circle cx="50" cy="50" r="10"/></svg>');
+  // b saw a's entry, had its heading dropped and its drawing refused.
+  expect(pushed).toContain('B words saw-a');
+  expect(pushed).not.toContain('## Heading');
+  expect(pushed).not.toContain('<script');
+  expect(pushed).toContain('drawing left out by the app');
+  // c failed: noted, and the run still went on.
+  expect(pushed).toMatch(/## Agent c[\s\S]*didn't write tonight/);
+});

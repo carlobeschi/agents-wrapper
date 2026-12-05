@@ -152,7 +152,20 @@ test('every job off: the queue is paused, the night stops at once and the report
   expect(JSON.parse(fs.readFileSync(path.join(home, 'night', 'state.json'), 'utf8')).done).toEqual({ a: '2026-11-13 01:00' });
 });
 
-test('the example queue is empty (Carlo, 29 Nov): all research moved to the other lab, so every job is off', () => {
+test('no research in the example queue (Carlo, 29 Nov): only the agents\' journal runs (5 Dec), every night, with no Claude calls', () => {
   const q = loadQueue(path.join(ROOT, 'examples', 'night', 'queue.json'));
-  expect(q.jobs.filter(j => j.enabled !== false).map(j => j.name)).toEqual([]);
+  const on = q.jobs.filter(j => j.enabled !== false);
+  expect(on.map(j => j.name)).toEqual(['agents-journal']);
+  expect(on[0]).toMatchObject({ every_night: true, claude_calls: 0 });
+});
+
+test('every_night: a job done tonight is skipped, a job done last night runs again', () => {
+  const { doneMark } = require('../night');
+  const now = Date.parse('2026-12-05T22:00:00Z');
+  const state = { done: { j: '2026-12-05 21:05', old: '2026-12-04 21:05' } };
+  expect(doneMark({ name: 'j', every_night: true }, state, now)).toBe('2026-12-05 21:05');
+  expect(doneMark({ name: 'old', every_night: true }, state, now)).toBeUndefined();
+  // Without every_night, done is for good.
+  expect(doneMark({ name: 'old' }, state, now)).toBe('2026-12-04 21:05');
+  expect(doneMark({ name: 'never' }, state, now)).toBeUndefined();
 });
