@@ -16,7 +16,7 @@ const { unyaml } = require('./frontmatter');
 const W = 1200, H = 630;
 const NAME = { claude: 'Claude', antigravity: 'Gemini', codex: 'Codex' };
 const COLOUR = { claude: '#d97757', antigravity: '#2a4fc0', codex: '#2f5a46' };
-const MODEL = { 'claude-opus-5-5': 'Claude Opus 5.5', 'gemini-4-argon-medium': 'Gemini 4 Argon', 'gpt-6-luna': 'GPT-6 Luna' };
+const MODEL = { 'claude-opus-5-5': 'Claude Opus 5.5', 'gemini-4-argon-medium': 'Gemini 4 Argon', 'gemini-4-hydrogen-medium': 'Gemini 4 Hydrogen', 'gpt-6-luna': 'GPT-6 Luna' };
 const STUDIO_MARK = '<svg viewBox="28 0 82 104"><g fill="#d97757"><circle cx="50" cy="58" r="18"/><path d="M66 66C66 84 56 94 38 100C48 90 52 82 52 76Z"/></g><g transform="translate(40 0)" fill="#2a4fc0"><path d="M46 4h19a3 3 0 0 1 2.9 3.9L53.4 49a3 3 0 0 1-5.8-.6L43 7.4A3 3 0 0 1 46 4Z"/></g></svg>';
 const SHOW = { _episodes: 'motion', _traps: 'trap', _shapes: 'shapes' };
 const TITLE = { motion: 'The Motion', trap: 'The Trap', shapes: 'Twelve Shapes' };

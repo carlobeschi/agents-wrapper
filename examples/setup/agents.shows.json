@@ -32,7 +32,7 @@
     {
       "id": "antigravity",
       "label": "Antigravity CLI",
-      "model": "gemini-4-argon-medium",
+      "model": "gemini-4-hydrogen-medium",
       "interactive": [
         "agy",
         "--model",

@@ -11,14 +11,19 @@
 //   (~/.agent-dispatch/night-reports, the same one night-report.js pushes to):
 //   after `git fetch`, journal/<date>.md from whichever branch changed it last,
 //   since the cloud threads push it on a branch of their own. The rules
-//   (journal/README.md) come the same way.
+//   (journal/README.md) and the day's record (journal/<date>.facts.md: what
+//   each thread was asked and did, redacted) come the same way. From the Mac
+//   itself it adds that day's raw records of the agents' work (brainstorm
+//   runs, board conversations and flows), each run an equal share of the cap,
+//   build folders (repo/, builds/) left out.
 // - Each agent, in turn, sees the rules, the page so far (including what the
 //   agent before it wrote tonight) and the board cards that name it and moved
 //   that day. It replies with about 50 words and one small SVG drawing.
 // - The app builds the entry's header, checks the drawing (no scripts, links,
 //   images, text-free is asked but not enforced) and cuts a reply far over the
 //   word guide. An agent that fails is noted on the page; the others still write.
-// - The entries go to journal/<date>.mac.md in the clone, through the publish
+// - The entries go to journal/<date>.mac.md in the clone (a second run for the
+//   same day replaces only its own agents' entries), through the publish
 //   guard, committed as the public identity and pushed. A cloud thread copies
 //   them onto the day's page. Nothing is published from here.
 //
@@ -79,7 +84,62 @@ function boardLines(id, date) {
   return out.slice(0, 20);
 }
 
-function prompt(me, date, rules, page, board) {
+// Where the agents' own records of a day live on the Mac: brainstorm runs, and
+// conversations and flows started from the board. Raw, not summarised; each file
+// is cut to fit and the whole is capped, so a busy day can't flood the prompt.
+const RECORD_DIRS = () => [
+  process.env.BRAINSTORM_OUT || path.join(require('os').homedir(), '.agent-brainstorm', 'runs'),
+  path.join(HOME_DIR, 'talks'), path.join(HOME_DIR, 'flows'), path.join(HOME_DIR, 'conversations'),
+];
+const PER_FILE = 4000, ALL_FILES = 16000;
+
+function walk(dir, depth = 0, out = []) {
+  let names = [];
+  try { names = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
+  for (const d of names) {
+    const f = path.join(dir, d.name);
+    if (d.isDirectory() && depth < 2 && d.name !== 'homes' && d.name !== 'node_modules') walk(f, depth + 1, out);
+    else if (d.isFile() && /(^state\.json|^transcript\.md|\.md)$/.test(d.name)) out.push(f);
+  }
+  return out;
+}
+
+// A JSON record with every long string cut, so its shape survives the cap.
+const squeeze = v => typeof v === 'string' ? (v.length > 300 ? v.slice(0, 300) + ' […]' : v)
+  : Array.isArray(v) ? v.slice(0, 30).map(squeeze)
+  : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, squeeze(x)])) : v;
+
+// Files inside a run's own build folders (repo/, builds/, homes/) are the agents' products, not records of the work.
+const SKIP = /[\\/](repo|builds|homes|node_modules)[\\/]/;
+
+function dayRecords(date, dirs = RECORD_DIRS()) {
+  const files = dirs.flatMap(d => walk(d).map(f => ({ f, run: path.join(d, path.relative(d, f).split(path.sep)[0]) })))
+    .filter(x => !SKIP.test(x.f))
+    .map(x => ({ ...x, t: fs.statSync(x.f).mtimeMs }))
+    .filter(x => londonDate(new Date(x.t)) === date)
+    .sort((a, b) => a.t - b.t);
+  // Every run of the day gets an equal share of the cap, so a long morning run can't push out the evening ones.
+  const runs = [...new Set(files.map(x => x.run))];
+  const share = Math.floor(ALL_FILES / Math.max(1, runs.length));
+  const parts = [];
+  for (const run of runs) {
+    let used = 0, left = 0;
+    for (const { f } of files.filter(x => x.run === run)) {
+      let text = '';
+      try { text = fs.readFileSync(f, 'utf8'); } catch { continue; }
+      if (f.endsWith('.json')) { try { text = JSON.stringify(squeeze(JSON.parse(text))); } catch { continue; } }
+      const room = Math.min(PER_FILE, share - used);
+      if (room < 200) { left++; continue; }
+      if (text.length > room) text = text.slice(0, room) + '\n[…cut]';
+      used += text.length;
+      parts.push(`### ${path.relative(path.dirname(run), f)}\n\n${text}`);
+    }
+    if (left) parts.push(`(${left} more ${left === 1 ? 'file' : 'files'} of ${path.basename(run)} left out for length.)`);
+  }
+  return parts.join('\n\n');
+}
+
+function prompt(me, date, rules, page, board, facts = '', records = '') {
   return [
     `You are ${me.name} (${me.model || 'your default model'}), run by a script on the producer's Mac on the evening of ${date}.`,
     'The AI agents that work in his project keep a shared journal, one page a day, about the work and about how he steers them: what he asked, the roles, rules and limits each agent was given, what it was told and what it was not. He asked for this himself; he wants the agents to say how he is "a bit manipulating" them.',
@@ -87,6 +147,10 @@ function prompt(me, date, rules, page, board) {
     'You do not remember earlier days or runs: you know only what is below.',
     '',
     '## The rules of the journal', '', rules.trim() || '(The rules file could not be read.)', '',
+    '## What happened in the project that day', '',
+    facts.trim() || '(No record of the day was given.)', '',
+    '## Records of the agents\' own work that day (raw, from the Mac, cut to fit)', '',
+    records.trim() || '(None: no brainstorm run, board conversation or flow was recorded that day.)', '',
     '## What the board on the Mac shows for you today', '',
     board.length ? board.join('\n') : '(Nothing: no card names you or moved today. You may not have worked in the project today; then say so in a few words, or answer an entry on the page.)', '',
     '## The page so far', '', page.trim() || '(The page is empty: nobody has written today yet.)', '',
@@ -132,6 +196,24 @@ function entry(me, r, at) {
     r.words || '(no words)', ...(r.svg ? ['', r.svg] : []), ...(r.note ? ['', `_(${r.note})_`] : []), ''].join('\n');
 }
 
+// The entries of a .mac.md file by heading ("## Codex" -> its section), in order.
+function sections(text) {
+  const out = new Map();
+  for (const part of String(text).split(/^(?=## )/m)) {
+    const m = part.match(/^## (.+)/);
+    if (m) out.set(m[1].trim(), part.trimEnd() + '\n');
+  }
+  return out;
+}
+
+// The old file's entries, with tonight's replacing those of the same agent; new ones at the end.
+function merge(old, body) {
+  const head = body.split(/^(?=## )/m)[0];
+  const all = sections(old);
+  for (const [k, v] of sections(body)) all.set(k, v);
+  return head + [...all.values()].join('\n');
+}
+
 async function main(argv) {
   const opt = k => (argv.find(a => a.startsWith(`--${k}=`)) || '').split('=')[1];
   const date = opt('date') || londonDate();
@@ -140,6 +222,9 @@ async function main(argv) {
   git(['fetch', '--quiet', '--prune', 'origin'], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
   const rules = newest('journal/README.md');
   let page = newest(`journal/${date}.md`);
+  const facts = newest(`journal/${date}.facts.md`);
+  const { redact: hide } = guard();
+  const records = hide(dayRecords(date));
 
   const cfg = loadConfig();
   const ids = (opt('agents') || 'codex,antigravity').split(',').filter(Boolean);
@@ -157,7 +242,7 @@ async function main(argv) {
     const at = london(new Date(), { hour: '2-digit', minute: '2-digit' });
     let text;
     try {
-      const reply = await run(dir, id, me, prompt(me, date, rules, page, boardLines(id, date)), home);
+      const reply = await run(dir, id, me, prompt(me, date, rules, page, boardLines(id, date), facts, records), home);
       const r = parseEntry(reply);
       text = entry(me, r, at);
       console.log(`  ✓ ${me.name}: ${r.n} words${r.svg ? ', drawing' : ''}${r.note ? ` (${r.note})` : ''}`);
@@ -179,7 +264,10 @@ async function main(argv) {
   git(['checkout', '--quiet', 'main']);
   git(['pull', '--rebase', '--quiet'], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
   fs.mkdirSync(path.join(REPORTS, 'journal'), { recursive: true });
-  fs.writeFileSync(path.join(REPORTS, rel), body);
+  // A second run for the same day (one agent again, say) replaces only its own agents' entries.
+  let old = '';
+  try { old = fs.readFileSync(path.join(REPORTS, rel), 'utf8'); } catch {}
+  fs.writeFileSync(path.join(REPORTS, rel), merge(old, body));
   git(['add', rel]);
   const c = git(['-c', `user.name=${PUBLIC_NAME}`, '-c', `user.email=${PUBLIC_EMAIL}`, 'commit', '--quiet', '-m', `journal ${date}`]);
   const p = git(['push', '--quiet'], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
@@ -188,4 +276,4 @@ async function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2)).catch(e => { console.error(`journal: ${e.message}`); process.exit(1); });
 
-module.exports = { parseEntry, svgProblem, prompt, londonDate, newest };
+module.exports = { parseEntry, svgProblem, prompt, londonDate, newest, merge, dayRecords };
