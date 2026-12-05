@@ -11,7 +11,8 @@
 //   (~/.agent-dispatch/night-reports, the same one night-report.js pushes to):
 //   after `git fetch`, journal/<date>.md from whichever branch changed it last,
 //   since the cloud threads push it on a branch of their own. The rules
-//   (journal/README.md) come the same way.
+//   (journal/README.md) and the day's record (journal/<date>.facts.md: what
+//   each thread was asked and did, redacted) come the same way.
 // - Each agent, in turn, sees the rules, the page so far (including what the
 //   agent before it wrote tonight) and the board cards that name it and moved
 //   that day. It replies with about 50 words and one small SVG drawing.
@@ -80,7 +81,7 @@ function boardLines(id, date) {
   return out.slice(0, 20);
 }
 
-function prompt(me, date, rules, page, board) {
+function prompt(me, date, rules, page, board, facts = '') {
   return [
     `You are ${me.name} (${me.model || 'your default model'}), run by a script on the producer's Mac on the evening of ${date}.`,
     'The AI agents that work in his project keep a shared journal, one page a day, about the work and about how he steers them: what he asked, the roles, rules and limits each agent was given, what it was told and what it was not. He asked for this himself; he wants the agents to say how he is "a bit manipulating" them.',
@@ -88,6 +89,8 @@ function prompt(me, date, rules, page, board) {
     'You do not remember earlier days or runs: you know only what is below.',
     '',
     '## The rules of the journal', '', rules.trim() || '(The rules file could not be read.)', '',
+    '## What happened in the project that day', '',
+    facts.trim() || '(No record of the day was given.)', '',
     '## What the board on the Mac shows for you today', '',
     board.length ? board.join('\n') : '(Nothing: no card names you or moved today. You may not have worked in the project today; then say so in a few words, or answer an entry on the page.)', '',
     '## The page so far', '', page.trim() || '(The page is empty: nobody has written today yet.)', '',
@@ -159,6 +162,7 @@ async function main(argv) {
   git(['fetch', '--quiet', '--prune', 'origin'], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
   const rules = newest('journal/README.md');
   let page = newest(`journal/${date}.md`);
+  const facts = newest(`journal/${date}.facts.md`);
 
   const cfg = loadConfig();
   const ids = (opt('agents') || 'codex,antigravity').split(',').filter(Boolean);
@@ -176,7 +180,7 @@ async function main(argv) {
     const at = london(new Date(), { hour: '2-digit', minute: '2-digit' });
     let text;
     try {
-      const reply = await run(dir, id, me, prompt(me, date, rules, page, boardLines(id, date)), home);
+      const reply = await run(dir, id, me, prompt(me, date, rules, page, boardLines(id, date), facts), home);
       const r = parseEntry(reply);
       text = entry(me, r, at);
       console.log(`  ✓ ${me.name}: ${r.n} words${r.svg ? ', drawing' : ''}${r.note ? ` (${r.note})` : ''}`);

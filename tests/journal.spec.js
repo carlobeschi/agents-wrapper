@@ -51,6 +51,7 @@ test('reads the newest page from any branch, each agent sees the one before, ent
   fs.mkdirSync(path.join(cloud, 'journal'));
   fs.writeFileSync(path.join(cloud, 'journal', 'README.md'), 'RULES-OF-THE-JOURNAL\n');
   fs.writeFileSync(path.join(cloud, 'journal', '2026-12-05.md'), '# 5 December 2026\n\n## Claude\nCLAUDE-ENTRY\n');
+  fs.writeFileSync(path.join(cloud, 'journal', '2026-12-05.facts.md'), 'WHAT-HAPPENED-THAT-DAY\n');
   sh(cloud, 'add', '.'); sh(cloud, 'commit', '--quiet', '-m', 'page'); sh(cloud, 'push', '--quiet', '-u', 'origin', 'claude/thread-x');
 
   fs.writeFileSync(path.join(home, 'agents.json'), JSON.stringify({ agents: ['a', 'b', 'c'].map(n => ({ id: n, label: `Agent ${n}`, headless: fake(n) })) }));
@@ -63,6 +64,7 @@ test('reads the newest page from any branch, each agent sees the one before, ent
   expect(p).toContain('RULES-OF-THE-JOURNAL');
   expect(p).toContain('CLAUDE-ENTRY');
   expect(p).toContain('no card names you');
+  expect(p).toContain('WHAT-HAPPENED-THAT-DAY');
 
   sh(cloud, 'fetch', '--quiet', 'origin');
   const pushed = sh(cloud, 'show', 'origin/main:journal/2026-12-05.mac.md');
