@@ -99,7 +99,16 @@ test('the day\'s raw records: only files changed that day, long strings cut, the
   fs.writeFileSync(path.join(talk, 'transcript.md'), 'TRANSCRIPT-OLD');
   const old = new Date('2026-01-01T12:00:00Z');
   fs.utimesSync(path.join(talk, 'transcript.md'), old, old);
+  fs.mkdirSync(path.join(run, 'repo'));
+  fs.writeFileSync(path.join(run, 'repo', 'README.md'), 'BUILD-README');
+  const run2 = path.join(root, 'runs', 'r2');
+  fs.mkdirSync(run2);
+  fs.writeFileSync(path.join(run2, 'research.md'), 'z'.repeat(20000));
+  fs.writeFileSync(path.join(run2, 'state.json'), JSON.stringify({ goal: 'GOAL-LATE' }));
   const out = dayRecords(londonDate(), [path.join(root, 'runs'), path.join(root, 'talks')]);
+  // A long run doesn't push out a later one; build folders are not records.
+  expect(out).toContain('GOAL-LATE');
+  expect(out).not.toContain('BUILD-README');
   expect(out).toContain('GOAL-X');
   expect(out).toContain(' […]');
   expect(out).not.toContain('y'.repeat(400));

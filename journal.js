@@ -14,7 +14,8 @@
 //   (journal/README.md) and the day's record (journal/<date>.facts.md: what
 //   each thread was asked and did, redacted) come the same way. From the Mac
 //   itself it adds that day's raw records of the agents' work (brainstorm
-//   runs, board conversations and flows), each file cut and the whole capped.
+//   runs, board conversations and flows), each run an equal share of the cap,
+//   build folders (repo/, builds/) left out.
 // - Each agent, in turn, sees the rules, the page so far (including what the
 //   agent before it wrote tonight) and the board cards that name it and moved
 //   that day. It replies with about 50 words and one small SVG drawing.
@@ -108,21 +109,32 @@ const squeeze = v => typeof v === 'string' ? (v.length > 300 ? v.slice(0, 300) +
   : Array.isArray(v) ? v.slice(0, 30).map(squeeze)
   : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, squeeze(x)])) : v;
 
+// Files inside a run's own build folders (repo/, builds/, homes/) are the agents' products, not records of the work.
+const SKIP = /[\\/](repo|builds|homes|node_modules)[\\/]/;
+
 function dayRecords(date, dirs = RECORD_DIRS()) {
-  const files = dirs.flatMap(d => walk(d))
-    .map(f => ({ f, t: fs.statSync(f).mtimeMs }))
+  const files = dirs.flatMap(d => walk(d).map(f => ({ f, run: path.join(d, path.relative(d, f).split(path.sep)[0]) })))
+    .filter(x => !SKIP.test(x.f))
+    .map(x => ({ ...x, t: fs.statSync(x.f).mtimeMs }))
     .filter(x => londonDate(new Date(x.t)) === date)
     .sort((a, b) => a.t - b.t);
+  // Every run of the day gets an equal share of the cap, so a long morning run can't push out the evening ones.
+  const runs = [...new Set(files.map(x => x.run))];
+  const share = Math.floor(ALL_FILES / Math.max(1, runs.length));
   const parts = [];
-  let used = 0;
-  for (const { f } of files) {
-    let text = '';
-    try { text = fs.readFileSync(f, 'utf8'); } catch { continue; }
-    if (f.endsWith('.json')) { try { text = JSON.stringify(squeeze(JSON.parse(text))); } catch { continue; } }
-    if (text.length > PER_FILE) text = text.slice(0, PER_FILE) + '\n[…cut]';
-    if (used + text.length > ALL_FILES) { parts.push(`(${files.length - parts.length} more records that day were left out for length.)`); break; }
-    used += text.length;
-    parts.push(`### ${path.relative(path.dirname(path.dirname(f)), f)}\n\n${text}`);
+  for (const run of runs) {
+    let used = 0, left = 0;
+    for (const { f } of files.filter(x => x.run === run)) {
+      let text = '';
+      try { text = fs.readFileSync(f, 'utf8'); } catch { continue; }
+      if (f.endsWith('.json')) { try { text = JSON.stringify(squeeze(JSON.parse(text))); } catch { continue; } }
+      const room = Math.min(PER_FILE, share - used);
+      if (room < 200) { left++; continue; }
+      if (text.length > room) text = text.slice(0, room) + '\n[…cut]';
+      used += text.length;
+      parts.push(`### ${path.relative(path.dirname(run), f)}\n\n${text}`);
+    }
+    if (left) parts.push(`(${left} more ${left === 1 ? 'file' : 'files'} of ${path.basename(run)} left out for length.)`);
   }
   return parts.join('\n\n');
 }
