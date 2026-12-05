@@ -7,7 +7,7 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { parseEntry, svgProblem, merge } = require('../journal');
+const { parseEntry, svgProblem, merge, dayRecords, londonDate } = require('../journal');
 
 const sh = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' } });
 
@@ -87,4 +87,21 @@ test('a second run for the same day replaces only its own agents\' entries', () 
   expect(out).not.toContain('failed');
   expect(out).toContain('CODEX-WORDS');
   expect(out.indexOf('GEMINI-WORDS')).toBeLessThan(out.indexOf('CODEX-WORDS'));
+});
+
+test('the day\'s raw records: only files changed that day, long strings cut, the whole capped', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'journal-rec-'));
+  const run = path.join(root, 'runs', 'r1');
+  fs.mkdirSync(run, { recursive: true });
+  fs.writeFileSync(path.join(run, 'state.json'), JSON.stringify({ goal: 'GOAL-X', ideas: [{ by: 'codex', text: 'y'.repeat(1000) }] }));
+  const talk = path.join(root, 'talks', 't1');
+  fs.mkdirSync(talk, { recursive: true });
+  fs.writeFileSync(path.join(talk, 'transcript.md'), 'TRANSCRIPT-OLD');
+  const old = new Date('2026-01-01T12:00:00Z');
+  fs.utimesSync(path.join(talk, 'transcript.md'), old, old);
+  const out = dayRecords(londonDate(), [path.join(root, 'runs'), path.join(root, 'talks')]);
+  expect(out).toContain('GOAL-X');
+  expect(out).toContain(' […]');
+  expect(out).not.toContain('y'.repeat(400));
+  expect(out).not.toContain('TRANSCRIPT-OLD');
 });

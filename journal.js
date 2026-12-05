@@ -12,7 +12,9 @@
 //   after `git fetch`, journal/<date>.md from whichever branch changed it last,
 //   since the cloud threads push it on a branch of their own. The rules
 //   (journal/README.md) and the day's record (journal/<date>.facts.md: what
-//   each thread was asked and did, redacted) come the same way.
+//   each thread was asked and did, redacted) come the same way. From the Mac
+//   itself it adds that day's raw records of the agents' work (brainstorm
+//   runs, board conversations and flows), each file cut and the whole capped.
 // - Each agent, in turn, sees the rules, the page so far (including what the
 //   agent before it wrote tonight) and the board cards that name it and moved
 //   that day. It replies with about 50 words and one small SVG drawing.
@@ -81,7 +83,51 @@ function boardLines(id, date) {
   return out.slice(0, 20);
 }
 
-function prompt(me, date, rules, page, board, facts = '') {
+// Where the agents' own records of a day live on the Mac: brainstorm runs, and
+// conversations and flows started from the board. Raw, not summarised; each file
+// is cut to fit and the whole is capped, so a busy day can't flood the prompt.
+const RECORD_DIRS = () => [
+  process.env.BRAINSTORM_OUT || path.join(require('os').homedir(), '.agent-brainstorm', 'runs'),
+  path.join(HOME_DIR, 'talks'), path.join(HOME_DIR, 'flows'), path.join(HOME_DIR, 'conversations'),
+];
+const PER_FILE = 4000, ALL_FILES = 16000;
+
+function walk(dir, depth = 0, out = []) {
+  let names = [];
+  try { names = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
+  for (const d of names) {
+    const f = path.join(dir, d.name);
+    if (d.isDirectory() && depth < 2 && d.name !== 'homes' && d.name !== 'node_modules') walk(f, depth + 1, out);
+    else if (d.isFile() && /(^state\.json|^transcript\.md|\.md)$/.test(d.name)) out.push(f);
+  }
+  return out;
+}
+
+// A JSON record with every long string cut, so its shape survives the cap.
+const squeeze = v => typeof v === 'string' ? (v.length > 300 ? v.slice(0, 300) + ' […]' : v)
+  : Array.isArray(v) ? v.slice(0, 30).map(squeeze)
+  : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, squeeze(x)])) : v;
+
+function dayRecords(date, dirs = RECORD_DIRS()) {
+  const files = dirs.flatMap(d => walk(d))
+    .map(f => ({ f, t: fs.statSync(f).mtimeMs }))
+    .filter(x => londonDate(new Date(x.t)) === date)
+    .sort((a, b) => a.t - b.t);
+  const parts = [];
+  let used = 0;
+  for (const { f } of files) {
+    let text = '';
+    try { text = fs.readFileSync(f, 'utf8'); } catch { continue; }
+    if (f.endsWith('.json')) { try { text = JSON.stringify(squeeze(JSON.parse(text))); } catch { continue; } }
+    if (text.length > PER_FILE) text = text.slice(0, PER_FILE) + '\n[…cut]';
+    if (used + text.length > ALL_FILES) { parts.push(`(${files.length - parts.length} more records that day were left out for length.)`); break; }
+    used += text.length;
+    parts.push(`### ${path.relative(path.dirname(path.dirname(f)), f)}\n\n${text}`);
+  }
+  return parts.join('\n\n');
+}
+
+function prompt(me, date, rules, page, board, facts = '', records = '') {
   return [
     `You are ${me.name} (${me.model || 'your default model'}), run by a script on the producer's Mac on the evening of ${date}.`,
     'The AI agents that work in his project keep a shared journal, one page a day, about the work and about how he steers them: what he asked, the roles, rules and limits each agent was given, what it was told and what it was not. He asked for this himself; he wants the agents to say how he is "a bit manipulating" them.',
@@ -91,6 +137,8 @@ function prompt(me, date, rules, page, board, facts = '') {
     '## The rules of the journal', '', rules.trim() || '(The rules file could not be read.)', '',
     '## What happened in the project that day', '',
     facts.trim() || '(No record of the day was given.)', '',
+    '## Records of the agents\' own work that day (raw, from the Mac, cut to fit)', '',
+    records.trim() || '(None: no brainstorm run, board conversation or flow was recorded that day.)', '',
     '## What the board on the Mac shows for you today', '',
     board.length ? board.join('\n') : '(Nothing: no card names you or moved today. You may not have worked in the project today; then say so in a few words, or answer an entry on the page.)', '',
     '## The page so far', '', page.trim() || '(The page is empty: nobody has written today yet.)', '',
@@ -163,6 +211,8 @@ async function main(argv) {
   const rules = newest('journal/README.md');
   let page = newest(`journal/${date}.md`);
   const facts = newest(`journal/${date}.facts.md`);
+  const { redact: hide } = guard();
+  const records = hide(dayRecords(date));
 
   const cfg = loadConfig();
   const ids = (opt('agents') || 'codex,antigravity').split(',').filter(Boolean);
@@ -180,7 +230,7 @@ async function main(argv) {
     const at = london(new Date(), { hour: '2-digit', minute: '2-digit' });
     let text;
     try {
-      const reply = await run(dir, id, me, prompt(me, date, rules, page, boardLines(id, date), facts), home);
+      const reply = await run(dir, id, me, prompt(me, date, rules, page, boardLines(id, date), facts, records), home);
       const r = parseEntry(reply);
       text = entry(me, r, at);
       console.log(`  ✓ ${me.name}: ${r.n} words${r.svg ? ', drawing' : ''}${r.note ? ` (${r.note})` : ''}`);
@@ -214,4 +264,4 @@ async function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2)).catch(e => { console.error(`journal: ${e.message}`); process.exit(1); });
 
-module.exports = { parseEntry, svgProblem, prompt, londonDate, newest, merge };
+module.exports = { parseEntry, svgProblem, prompt, londonDate, newest, merge, dayRecords };
