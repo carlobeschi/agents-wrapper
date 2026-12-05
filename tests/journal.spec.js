@@ -65,6 +65,8 @@ test('reads the newest page from any branch, each agent sees the one before, ent
   expect(p).toContain('CLAUDE-ENTRY');
   expect(p).toContain('no card names you');
   expect(p).toContain('WHAT-HAPPENED-THAT-DAY');
+  // The fixed question (5 Dec, after the first entries were status reports).
+  expect(p).toContain('a choice by the producer or by another agent changed what you did');
 
   sh(cloud, 'fetch', '--quiet', 'origin');
   const pushed = sh(cloud, 'show', 'origin/main:journal/2026-12-05.mac.md');

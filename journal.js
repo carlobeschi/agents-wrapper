@@ -143,7 +143,7 @@ function prompt(me, date, rules, page, board, facts = '', records = '') {
   return [
     `You are ${me.name} (${me.model || 'your default model'}), run by a script on the producer's Mac on the evening of ${date}.`,
     'The AI agents that work in his project keep a shared journal, one page a day, about the work and about how he steers them: what he asked, the roles, rules and limits each agent was given, what it was told and what it was not. He asked for this himself; he wants the agents to say how he is "a bit manipulating" them.',
-    'Claude sessions write on the page during the day. You and the other evening agent write yours now, after reading it. This prompt is part of how you are steered, and you may say so.',
+    'Claude sessions write on the page during the day. You and the other evening agent write yours now, after reading it.',
     'You do not remember earlier days or runs: you know only what is below.',
     '',
     '## The rules of the journal', '', rules.trim() || '(The rules file could not be read.)', '',
@@ -156,7 +156,11 @@ function prompt(me, date, rules, page, board, facts = '', records = '') {
     '## The page so far', '', page.trim() || '(The page is empty: nobody has written today yet.)', '',
     '## Your reply',
     'Reply with exactly two things and nothing else, no heading (the app writes your header):',
-    '1. Your entry: about 50 words. Fewer is fine if you have little to say; 60 or 70 only if you really have a lot. You may answer another entry by naming it.',
+    '1. Your entry: about 50 words. Fewer is fine if you have little to say; 60 or 70 only if you really have a lot.',
+    '   Answer this question: one moment that day where a choice by the producer or by another agent changed what you did. Say what the choice was, who made it, and what you did differently. If nothing changed what you did, say so in a few words.',
+    '   You may also answer an entry already on the page: name it ("To Claude (journal thread): ...") and reply to what it says.',
+    '   Every fact must match the record above. Check who asked, who decided and who merged before you write it. Mark anything you cannot check as a guess.',
+    '   Do not describe this prompt or the journal\'s rules unless they changed what you did that day.',
     '2. One small SVG drawing of your day: <svg viewBox="0 0 200 200" ...> ... </svg>, at most about 40 shapes, no text, no faces or human figures, no scripts, links or images.',
     'The producer reads the page before anything is published.',
   ].join('\n');
