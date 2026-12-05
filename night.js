@@ -19,6 +19,8 @@
 //   whole night.
 // - A job with "needs": ["ollama"] is skipped if Ollama doesn't answer.
 // - "enabled": false keeps a job in the list without running it.
+// - "every_night": true runs a job every night instead of once: its "done"
+//   mark only counts for the same night (12 hours).
 // - Claude budget: "claude_budget" on the queue is how many Claude Code calls
 //   one night may use (Claude's 5-hour usage limit, not money, is what broke
 //   the nights of 12-14 Nov). Then every job declares "claude_calls", its
@@ -52,6 +54,13 @@ const { HOME_DIR, stamp } = require('./config');
 
 const NIGHT_DIR = path.join(HOME_DIR, 'night');
 const STATE = path.join(NIGHT_DIR, 'state.json');
+
+// A job's "done" mark: for good, or for 12 hours (one night) with "every_night".
+const doneMark = (job, state, now = Date.now()) => {
+  const at = state.done[job.name];
+  if (!at || !job.every_night) return at;
+  return now - Date.parse(String(at).replace(' ', 'T') + 'Z') < 12 * 3600000 ? at : undefined;
+};
 
 const expandHome = s => String(s).replace(/(^|=)~\//, (_, pre) => pre + os.homedir() + '/');
 
@@ -223,7 +232,7 @@ async function main(argv) {
 
   if (argv.includes('--list')) {
     for (const j of q.jobs) {
-      const s = state.done[j.name] ? `done ${state.done[j.name]}` : j.enabled === false ? 'off' : 'to run';
+      const s = doneMark(j, state) ? `${j.every_night ? 'done tonight' : 'done'} ${state.done[j.name]}` : j.enabled === false ? 'off' : 'to run';
       const c = j.claude_calls != null ? `Claude ~${j.claude_calls}` : '';
       console.log(`${j.name.padEnd(16)} ${s.padEnd(22)} ${c.padEnd(12)} ${j.note || ''}`);
     }
@@ -233,7 +242,7 @@ async function main(argv) {
 
   // Nothing to run (every job off: the queue is paused, as from 14 Nov): say so
   // in the morning report and stop, without caffeinate or job folders.
-  const active = q.jobs.filter(j => j.enabled !== false && !state.done[j.name]);
+  const active = q.jobs.filter(j => j.enabled !== false && !doneMark(j, state));
   if (!active.length) {
     const st = stamp();
     const paused = q.jobs.every(j => j.enabled === false);
@@ -266,7 +275,7 @@ async function main(argv) {
   for (const [k, job] of q.jobs.entries()) {
     const row = { name: job.name, note: job.note || '', est: job.claude_calls ?? null };
     rows.push(row);
-    if (state.done[job.name]) { row.result = 'done before'; row.why = `finished ${state.done[job.name]}`; row.note = row.why; row.est = null; writeSummary(dir, info, rows); continue; }
+    if (doneMark(job, state)) { row.result = 'done before'; row.why = `finished ${state.done[job.name]}`; row.note = row.why; row.est = null; writeSummary(dir, info, rows); continue; }
     if (job.enabled === false) { row.result = 'off'; row.why = 'off in the queue'; row.est = null; writeSummary(dir, info, rows); continue; }
     if (stopAt - Date.now() < minMs) { row.result = 'not started'; row.why = row.note = 'too close to the stop time, next night'; writeSummary(dir, info, rows); continue; }
     if (!fitsBudget(info.budget, info.used, job.claude_calls)) {
@@ -304,4 +313,4 @@ if (require.main === module) {
   main(process.argv.slice(2)).catch(e => { console.error(e.message); process.exit(1); });
 }
 
-module.exports = { nextStop, loadQueue, expandHome, failedCalls, fitsBudget, statusLine, hitLimit };
+module.exports = { nextStop, loadQueue, expandHome, doneMark, failedCalls, fitsBudget, statusLine, hitLimit };
