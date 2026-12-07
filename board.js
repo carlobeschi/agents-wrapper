@@ -280,9 +280,11 @@ function flowCard(v) {
   const running = v.status === 'running';
   const last = v.steps[v.steps.length - 1];
   const doing = { work: 'is doing the work', check: 'is checking the work', fix: 'is fixing what the check found' };
-  const now = v.status === 'failed' ? `stopped by an error: ${str(v.error, 120)}`
+  const now = v.interrupted ? `interrupted: ${str(v.error, 120)}`
+    : v.status === 'failed' ? `stopped by an error: ${str(v.error, 120)}`
     : v.status === 'stopped' ? 'stopped'
     : v.status === 'done' ? 'finished: ready to look at'
+    : v.status === 'waiting' && v.unresolved ? 'the checks still find problems: waiting for you'
     : v.status === 'waiting' ? 'finished: waiting for your review'
     : last ? `${last.label} ${doing[last.role] || 'is working'}` : 'starting';
   return clean({
@@ -344,7 +346,7 @@ function serve() {
       return [200, { id: card.id }];
     }
     if (type === 'solo' || type === 'handoff') {
-      const [code, v] = /** @type {[number, any]} */ (flows.start({ mode: type, task: b.task, agents: b.agents, review: b.review === true }));
+      const [code, v] = /** @type {[number, any]} */ (flows.start({ mode: type, task: b.task, agents: b.agents, review: b.review === true, criteria: b.criteria }));
       return code === 200 ? [200, { id: flowCard(v).id }] : [code, v];
     }
     if (type === 'brainstorm') {
@@ -385,7 +387,8 @@ function serve() {
   function detail(id) {
     if (flowId(id)) {
       const [, v] = /** @type {[number, any]} */ (flows.get(flowId(id)));
-      return [200, { canStop: v.status === 'running' || v.status === 'waiting', opener: v.task, needs: v.status === 'waiting' ? { review: true } : null,
+      return [200, { canStop: v.status === 'running' || v.status === 'waiting', opener: v.task, needs: v.status === 'waiting' ? { review: true, unresolved: !!v.unresolved } : null,
+        criteria: (v.criteria || []).map((/** @type {string} */ text, /** @type {number} */ i) => ({ text, met: (v.met || [])[i] ?? null })),
         items: v.steps.map(st => ({ who: markOf(st.agent), label: st.label, role: st.role, text: String(st.text || '').slice(-4000), live: st.status === 'running' })) }];
     }
     if (talkIds.has(id)) {
