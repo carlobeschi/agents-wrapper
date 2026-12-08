@@ -8,7 +8,7 @@
 # if the private reports clone is set up, in that repository (night-report.js).
 #
 # --scheduled: on battery, wait up to 30 minutes for the charger, then skip the
-# night and say why in the report. On battery a Mac still sleeps: 12-13 Nov it
+# night and say why in the report (the agents' journal still runs: it is two short calls). On battery a Mac still sleeps: 12-13 Nov it
 # went into thermal emergency sleep at 23:27 and every local call timed out.
 # Only one night run at a time: a second one (by hand or by launchd) exits.
 export PATH="$HOME/.local/bin:$HOME/.local/node/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -43,6 +43,9 @@ if ! on_ac; then
     while [ $i -lt 30 ] && ! on_ac; do sleep 60; i=$((i + 1)); done
     if ! on_ac; then
       note "still on battery at $(date '+%H:%M') ($(batt)): night skipped. Plug the Mac in; it runs again tomorrow at 21:00, or now with: sh ~/agents-wrapper/scripts/night.sh"
+      # The agents' journal still runs: two short agent calls, about a minute (Carlo, 8 Dec).
+      git pull --ff-only --quiet >/dev/null 2>&1
+      if node journal.js >> "$NIGHT/night.log" 2>&1; then note "agents' journal: run on battery, ok"; else note "agents' journal: run on battery, failed (see night.log)"; fi
       node night-report.js
       exit 0
     fi
