@@ -94,6 +94,15 @@
   .dlg label { display: block; font-size: 12.5px; color: var(--soft); margin: 10px 0 4px; }
   .dlg input[type=text], .dlg input[type=number], .dlg textarea, .dlg select { width: 100%; font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
   .dlg textarea { min-height: 76px; resize: vertical; }
+  .dlg #criteria { min-height: 52px; }
+  .crit { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+  .crit h3 { margin: 0 0 6px; font-size: 13px; }
+  .crit ul { margin: 0; padding: 0; list-style: none; font-size: 13px; }
+  .crit li { margin: 3px 0; }
+  .crit .tick { display: inline-block; width: 1em; font-weight: 600; }
+  .crit li[data-met="true"] .tick { color: #2f9e44; }
+  .crit li[data-met="false"] .tick { color: #c92a2a; }
+  .crit small { color: var(--soft); }
   .dlg .row { display: flex; gap: 10px; }
   .dlg .row > div { flex: 1; }
   .picks { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -236,6 +245,9 @@ const IT_LINES = [
   [/^run started$/, 'esecuzione avviata'],
   [/^added to the board$/, 'aggiunta alla bacheca'],
   [/^stopped by an error: (.*)$/, 'fermata da un errore: $1'],
+  [/^interrupted: the board stopped while this was running; the agent it had started was stopped too$/, 'interrotto: la bacheca si è fermata mentre era in corso; anche l\'agente avviato è stato fermato'],
+  [/^interrupted: the board stopped while this was running$/, 'interrotto: la bacheca si è fermata mentre era in corso'],
+  [/^the checks still find problems: waiting for you$/, 'i controlli trovano ancora problemi: aspetta te'],
   [/^(.+) is doing the work$/, '$1 fa il lavoro'],
   [/^(.+) is checking the work$/, '$1 controlla il lavoro'],
   [/^(.+) is fixing what the check found$/, '$1 corregge quello che il controllo ha trovato'],
@@ -445,7 +457,9 @@ const L = {
     task: 'The task: what you want, in your words', ask: 'Suggest how to work on it', askCost: 'one call to an agent, which does not do the task', asking: 'Thinking about how to work on it…',
     suggested: 'Suggested:', by: 'suggested by', byRule: 'a rule of thumb, no agent asked', use: 'Use this', how: 'How to work on it',
     who: 'Agent', doer: 'Does the work', checker: 'Checks it', kind: 'Kind (book, show, video…)',
-    estSolo: '1 agent call.', estHandoff: '2 or 3 agent calls: the work, the check, and a fix if the check finds problems.',
+    estSolo: '1 agent call.', estHandoff: '2 to 6 agent calls: the work and a check; while the check finds problems, a fix and a new check, up to 3 checks.',
+    criteria: 'How we know it is done (optional, one per line)', criteriaHint: 'e.g. keeps accented letters', criteriaTitle: 'How we know it is done', met: 'met', notMet: 'not met', unchecked: 'not checked yet',
+    unresolvedHint: 'After 3 checks the checker still finds problems. Read the last check, then approve it as it is or send it back with notes.',
     roles: { work: 'does the work', check: 'checks', fix: 'fixes', notes: 'your notes', approve: 'approved', asked: 'asked you' },
     aQuestion: 'A question for you', questions: n => `${n} questions for you`, answerHere: 'Your answer', decideYourself: 'Decide yourselves', answer: 'Answer',
     pick: 'Build these', pickTitle: n => n === 1 ? 'Pick the idea to build' : `Pick up to ${n} ideas to build`, pickHint: 'The agents\' votes are shown as an average; the choice is yours.', average: 'average',
@@ -467,7 +481,9 @@ const L = {
     task: 'Il compito: cosa vuoi, con parole tue', ask: 'Suggerisci come lavorarci', askCost: 'una chiamata a un agente, che non fa il compito', asking: 'Sto pensando a come lavorarci…',
     suggested: 'Suggerito:', by: 'suggerito da', byRule: 'una regola semplice, nessun agente interpellato', use: 'Usa questo', how: 'Come lavorarci',
     who: 'Agente', doer: 'Fa il lavoro', checker: 'Lo controlla', kind: 'Tipo (libro, show, video…)',
-    estSolo: '1 chiamata a un agente.', estHandoff: '2 o 3 chiamate: il lavoro, il controllo e una correzione se il controllo trova problemi.',
+    estSolo: '1 chiamata a un agente.', estHandoff: 'Da 2 a 6 chiamate: il lavoro e un controllo; finché il controllo trova problemi, una correzione e un nuovo controllo, fino a 3 controlli.',
+    criteria: 'Come capiamo che è finito (facoltativo, uno per riga)', criteriaHint: 'es. tiene le lettere accentate', criteriaTitle: 'Come capiamo che è finito', met: 'soddisfatto', notMet: 'non soddisfatto', unchecked: 'non ancora controllato',
+    unresolvedHint: 'Dopo 3 controlli chi controlla trova ancora problemi. Leggi l\'ultimo controllo, poi approva così com\'è o rimandalo con note.',
     roles: { work: 'fa il lavoro', check: 'controlla', fix: 'corregge', notes: 'le tue note', approve: 'approvato', asked: 'ti ha chiesto' },
     aQuestion: 'Una domanda per te', questions: n => `${n} domande per te`, answerHere: 'La tua risposta', decideYourself: 'Decidete voi', answer: 'Rispondi',
     pick: 'Costruite queste', pickTitle: n => n === 1 ? 'Scegli l\'idea da costruire' : `Scegli fino a ${n} idee da costruire`, pickHint: 'Il voto degli agenti è mostrato come media; la scelta è tua.', average: 'media',
@@ -485,7 +501,7 @@ const L = {
   },
 };
 const TOKEN = document.querySelector('meta[name="board-token"]').content;
-let form = { type: 'solo', task: '', kind: '', a: '', b: '', turns: 6, picks: [], ideas: 2, top: 1, minutes: 15, sug: null, asking: false, ask: true, decide: true, free: true, review: true };
+let form = { type: 'solo', task: '', kind: '', criteria: '', a: '', b: '', turns: 6, picks: [], ideas: 2, top: 1, minutes: 15, sug: null, asking: false, ask: true, decide: true, free: true, review: true };
 let opts = null, pendingFocus = null;
 
 async function post(url, body) {
@@ -531,7 +547,7 @@ function drawNew(error) {
   const field = (label, el) => h('div', {}, h('label', {}, label), el);
   const input = (key, attrs) => h(attrs && attrs.rows ? 'textarea' : 'input', { type: 'text', ...attrs, oninput: e => { f[key] = attrs && attrs.type === 'number' ? Number(e.target.value) : e.target.value; est(); } });
   const withVal = (el, v) => { el.value = v; return el; };
-  const select = key => withVal(h('select', { onchange: e => { f[key] = e.target.value; } },
+  const select = key => withVal(h('select', { onchange: e => { f[key] = e.target.value; if (f.type === 'handoff') drawNew(); } },
     opts.talk.agents.map(a => h('option', { value: a.id }, a.label))), f[key]);
   // The suggestion, drawn the way the board draws a card's way of working.
   let sugBox = null;
@@ -547,9 +563,14 @@ function drawNew(error) {
   }
   const opt = (key, label) => h('label', { class: 'opt' }, h('input', { type: 'checkbox', checked: f[key], 'data-opt': key, onchange: e => { f[key] = e.target.checked; est(); } }), label);
   let body = [], estText = h('div', { class: 'est', id: 'est' }), canGo = true;
+  const crit = () => field(l.criteria, withVal(input('criteria', { rows: 3, id: 'criteria', placeholder: l.criteriaHint }), f.criteria));
   if (f.type === 'idea') body = [field(l.kind, withVal(input('kind', {}), f.kind))];
-  else if (f.type === 'solo') { body = [field(l.who, select('a')), opt('review', l.optReview)]; canGo = opts.talk.agents.length > 0; }
-  else if (f.type === 'handoff') { body = [h('div', { class: 'row' }, field(l.doer, select('a')), field(l.checker, select('b'))), opt('review', l.optReview)]; canGo = opts.talk.agents.length > 1; }
+  else if (f.type === 'solo') { body = [field(l.who, select('a')), crit(), opt('review', l.optReview)]; canGo = opts.talk.agents.length > 0; }
+  else if (f.type === 'handoff') {
+    // The checker is never the agent that does the work: the board refuses it too.
+    body = [h('div', { class: 'row' }, field(l.doer, select('a')), field(l.checker, select('b'))), crit(), opt('review', l.optReview)];
+    canGo = opts.talk.agents.length > 1 && f.a !== f.b;
+  }
   else if (f.type === 'talk') {
     body = [h('div', { class: 'row' }, field(l.first, select('a')), field(l.second, select('b')), field(l.turns, withVal(input('turns', { type: 'number', min: 1, max: 30 }), f.turns))), opt('free', l.optFree)];
     canGo = opts.talk.agents.length > 0;
@@ -582,14 +603,14 @@ function est() {
 async function launchIt() {
   const f = form;
   const body = f.type === 'idea' ? { type: 'idea', title: f.task.split('\n')[0], kind: f.kind, now: f.task.split('\n').slice(1).join(' ') }
-    : f.type === 'solo' ? { type: 'solo', task: f.task, agents: [f.a], review: f.review }
-    : f.type === 'handoff' ? { type: 'handoff', task: f.task, agents: [f.a, f.b], review: f.review }
+    : f.type === 'solo' ? { type: 'solo', task: f.task, agents: [f.a], review: f.review, criteria: f.criteria }
+    : f.type === 'handoff' ? { type: 'handoff', task: f.task, agents: [f.a, f.b], review: f.review, criteria: f.criteria }
     : f.type === 'talk' ? { type: 'talk', agents: [f.a, f.b], opener: f.task, turns: f.turns, free: f.free }
     : { type: 'brainstorm', problem: f.task, agents: f.picks, ideas_per_agent: f.ideas, top: f.top, build_minutes: f.minutes, ask: f.ask, decide: f.decide ? 'me' : 'agents' };
   try {
     const r = await post('/api/launch', body);
     $('dlg').close();
-    Object.assign(form, { task: '', kind: '', sug: null });
+    Object.assign(form, { task: '', kind: '', criteria: '', sug: null });
     pendingFocus = r.id;
     poll();
   } catch (e) { drawNew(e.message); }
@@ -632,10 +653,13 @@ async function loadPanel() {
   // Something new is asked of the person: bring it into view.
   const newNeeds = !!d.needs && panelParts['p-needs'] !== hadNeeds;
   const atBottom = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 30;
-  part('p-body', d.items, () => d.items.length ? d.items.map(m => h('div', { class: 'msg' + (m.live ? ' live' : '') },
+  const critBox = d.criteria && d.criteria.length ? h('section', { class: 'crit' }, h('h3', {}, l.criteriaTitle),
+    h('ul', {}, d.criteria.map(k => h('li', { 'data-met': String(k.met) }, h('span', { class: 'tick' }, k.met === true ? '✓' : k.met === false ? '✗' : '·'), ' ', k.text, ' ',
+      h('small', {}, k.met === true ? l.met : k.met === false ? l.notMet : l.unchecked))))) : null;
+  part('p-body', [d.items, d.criteria], () => [critBox, ...(d.items.length ? d.items.map(m => h('div', { class: 'msg' + (m.live ? ' live' : '') },
     h('div', { class: 'who' }, m.who === 'you' ? h('span', { class: 'dot', style: 'border:1.5px solid var(--ink);background:#fff' }) : dotFor(m.who), m.who === 'you' ? l.you : (NAMES[m.label] || m.label), m.role ? h('small', { class: 'role' }, l.roles[m.role] || m.role) : null),
     m.text ? h('p', {}, m.text) : null))
-    : h('p', { class: 'none' }, c && c.source === 'file' ? (c.now || l.nothing) : l.nothing));
+    : [h('p', { class: 'none' }, c && c.source === 'file' ? (c.now || l.nothing) : l.nothing)])]);
   if (newNeeds) pane.scrollTop = 0;
   else if (atBottom && !pane.contains(document.activeElement)) pane.scrollTop = pane.scrollHeight;
 }
@@ -688,7 +712,7 @@ function needsBox(n) {
   }
   if (n.review) {
     const ta = h('textarea', { rows: 3, placeholder: l.notesHere });
-    box.append(h('h3', {}, l.reviewTitle), h('p', { class: 'hint' }, l.reviewHint), ta,
+    box.append(h('h3', {}, l.reviewTitle), h('p', { class: 'hint' }, n.unresolved ? l.unresolvedHint : l.reviewHint), ta,
       h('div', { class: 'acts' },
         h('button', { type: 'button', onclick: () => act({ action: 'revise', text: ta.value }, box) }, l.sendBack),
         h('button', { type: 'button', class: 'go', onclick: () => act({ action: 'approve' }, box) }, l.approve)));
