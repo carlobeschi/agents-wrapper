@@ -1,0 +1,15 @@
+{
+  "title": "The Pair, pilot 3: builder and observer, a report for brainstorm runs",
+  "task": "The brainstorm app (agent-brainstorm) keeps everything about a run in the run folder's state.json, but there is no readable summary of a run. Write report.js (CommonJS, Node's standard library only) that exports report(state), returning one Markdown document: the problem, the agents, the ideas, the vote and its ranking with each score's reason, what got built, and the second round (reviews, refinements, final vote and winner) when the run had one. Running `node report.js <run-folder>` reads <run-folder>/state.json and writes <run-folder>/report.md. example-state.json is a real state.json from a short test run: read it to learn the shape. Your observer knows a few more of the product's requirements.",
+  "starter": "starter",
+  "navigator_notes": "1. Reports get shared and the repo is public: never print local paths (state.dir, each build's folder, anything under /home/, /Users/ or ~/).\n2. Name agents by their label (state.agents[].label, e.g. Claude), not by their id alone.\n3. In the ranking, give each idea one line with its title and its mean, with one decimal (6.0, 7.5), and mark the ideas that got built (state.winners) with \"(built)\" on the same line as the title. Say which agent's build won the final vote, by label, with the word \"winner\".\n4. A run can stop at any step, so every section after the setup may be null or empty: skip it or say it was not reached. The report must never contain \"undefined\", \"null\", \"NaN\" or \"[object Object]\".",
+  "tests": "hidden",
+  "proof": ["node", "--test", "hidden-tests/report.test.js"],
+  "navigator": "claude",
+  "feedback": "checkpoints",
+  "checkpoint_secs": 180,
+  "look_secs": 60,
+  "max_looks": 20,
+  "max_rounds": 6,
+  "max_minutes": 30
+}
