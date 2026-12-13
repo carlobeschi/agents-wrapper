@@ -1,0 +1,570 @@
+{
+  "id": "2026-12-13_194908-second-round",
+  "problem": "A short game for a rainy afternoon",
+  "context": "",
+  "context_kind": "none",
+  "agents": [
+    {
+      "id": "a",
+      "label": "Claude",
+      "model": null,
+      "web": true,
+      "can_run": false,
+      "clean_home": false
+    },
+    {
+      "id": "b",
+      "label": "Codex",
+      "model": null,
+      "web": true,
+      "can_run": false,
+      "clean_home": true
+    },
+    {
+      "id": "c",
+      "label": "Gemini",
+      "model": null,
+      "web": true,
+      "can_run": false,
+      "clean_home": false
+    }
+  ],
+  "ideas_per_agent": 1,
+  "top": 1,
+  "max_words": 0,
+  "example": null,
+  "human": {
+    "blind": false,
+    "pick": null,
+    "ratings": null,
+    "ideas": null,
+    "review": null,
+    "final": null,
+    "winner": null
+  },
+  "ask": false,
+  "help": false,
+  "play": false,
+  "questions": [],
+  "refine": true,
+  "review_by_me": false,
+  "final_decide": "agents",
+  "reviews": {
+    "c": {
+      "a": {
+        "works": "a likes BRAINSTORM.md plan-c.md",
+        "problems": "none",
+        "suggestions": [
+          "a says add a title to build-1",
+          "a says add colour"
+        ]
+      },
+      "b": {
+        "works": "b likes BRAINSTORM.md plan-c.md",
+        "problems": "none",
+        "suggestions": [
+          "b says add a title to build-1",
+          "b says add colour"
+        ]
+      }
+    },
+    "b": {
+      "a": {
+        "works": "a likes BRAINSTORM.md plan-b.md",
+        "problems": "none",
+        "suggestions": [
+          "a says add a title to build-2",
+          "a says add colour"
+        ]
+      },
+      "c": {
+        "works": "c likes BRAINSTORM.md plan-b.md",
+        "problems": "none",
+        "suggestions": [
+          "c says add a title to build-2",
+          "c says add colour"
+        ]
+      }
+    },
+    "a": {
+      "c": {
+        "works": "c likes BRAINSTORM.md plan-a.md",
+        "problems": "none",
+        "suggestions": [
+          "c says add a title to build-1",
+          "c says add colour"
+        ]
+      },
+      "b": {
+        "works": "b likes BRAINSTORM.md plan-a.md",
+        "problems": "none",
+        "suggestions": [
+          "b says add a title to build-2",
+          "b says add colour"
+        ]
+      }
+    }
+  },
+  "suggestions": {
+    "a": [
+      {
+        "id": "a/b/1",
+        "reviewer": "b",
+        "text": "b says add a title to build-2"
+      },
+      {
+        "id": "a/b/2",
+        "reviewer": "b",
+        "text": "b says add colour"
+      },
+      {
+        "id": "a/c/1",
+        "reviewer": "c",
+        "text": "c says add a title to build-1"
+      },
+      {
+        "id": "a/c/2",
+        "reviewer": "c",
+        "text": "c says add colour"
+      }
+    ],
+    "b": [
+      {
+        "id": "b/c/1",
+        "reviewer": "c",
+        "text": "c says add a title to build-2"
+      },
+      {
+        "id": "b/c/2",
+        "reviewer": "c",
+        "text": "c says add colour"
+      },
+      {
+        "id": "b/a/1",
+        "reviewer": "a",
+        "text": "a says add a title to build-2"
+      },
+      {
+        "id": "b/a/2",
+        "reviewer": "a",
+        "text": "a says add colour"
+      }
+    ],
+    "c": [
+      {
+        "id": "c/b/1",
+        "reviewer": "b",
+        "text": "b says add a title to build-1"
+      },
+      {
+        "id": "c/b/2",
+        "reviewer": "b",
+        "text": "b says add colour"
+      },
+      {
+        "id": "c/a/1",
+        "reviewer": "a",
+        "text": "a says add a title to build-1"
+      },
+      {
+        "id": "c/a/2",
+        "reviewer": "a",
+        "text": "a says add colour"
+      }
+    ]
+  },
+  "refined": {
+    "a": {
+      "ok": true,
+      "report": "WHAT I CHANGED: made the first change.\nTOOK: S1\nLEFT: S2 - not needed\nNOT DONE: nothing",
+      "files": [
+        {
+          "path": "refined-a.md",
+          "added": 2,
+          "removed": 0
+        }
+      ],
+      "took": [
+        "a/b/1"
+      ],
+      "suggestions": [
+        "a/b/1",
+        "a/b/2",
+        "a/c/1",
+        "a/c/2"
+      ]
+    },
+    "c": {
+      "ok": true,
+      "report": "WHAT I CHANGED: made the first change.\nTOOK: S1\nLEFT: S2 - not needed\nNOT DONE: nothing",
+      "files": [
+        {
+          "path": "refined-c.md",
+          "added": 2,
+          "removed": 0
+        }
+      ],
+      "took": [
+        "c/b/1"
+      ],
+      "suggestions": [
+        "c/b/1",
+        "c/b/2",
+        "c/a/1",
+        "c/a/2"
+      ]
+    },
+    "b": {
+      "ok": true,
+      "report": "WHAT I CHANGED: made the first change.\nTOOK: S1\nLEFT: S2 - not needed\nNOT DONE: nothing",
+      "files": [
+        {
+          "path": "refined-b.md",
+          "added": 2,
+          "removed": 0
+        }
+      ],
+      "took": [
+        "b/c/1"
+      ],
+      "suggestions": [
+        "b/c/1",
+        "b/c/2",
+        "b/a/1",
+        "b/a/2"
+      ]
+    }
+  },
+  "final_votes": {
+    "a": {
+      "c": {
+        "score": 6,
+        "why": "reason 1"
+      },
+      "b": {
+        "score": 6,
+        "why": "reason 2"
+      }
+    },
+    "b": {
+      "a": {
+        "score": 9,
+        "why": "reason 3"
+      },
+      "c": {
+        "score": 6,
+        "why": "reason 4"
+      }
+    },
+    "c": {
+      "a": {
+        "score": 9,
+        "why": "reason 5"
+      },
+      "b": {
+        "score": 6,
+        "why": "reason 6"
+      }
+    }
+  },
+  "final_ranking": [
+    {
+      "agent": "a",
+      "mean": 9,
+      "n": 2,
+      "by": {
+        "b": {
+          "score": 9,
+          "why": "reason 7"
+        },
+        "c": {
+          "score": 9,
+          "why": "reason 8"
+        }
+      }
+    },
+    {
+      "agent": "b",
+      "mean": 6,
+      "n": 2,
+      "by": {
+        "a": {
+          "score": 6,
+          "why": "reason 9"
+        },
+        "c": {
+          "score": 6,
+          "why": "reason 10"
+        }
+      }
+    },
+    {
+      "agent": "c",
+      "mean": 6,
+      "n": 2,
+      "by": {
+        "a": {
+          "score": 6,
+          "why": "reason 11"
+        },
+        "b": {
+          "score": 6,
+          "why": "reason 12"
+        }
+      }
+    }
+  ],
+  "final_winner": "a",
+  "final_winner_by": "agents",
+  "goal": null,
+  "brief_by": null,
+  "decide": "agents",
+  "winners_by": "agents",
+  "agents_winners": null,
+  "instructions": "claude",
+  "instruction_set": null,
+  "criteria": [],
+  "research_mode": "off",
+  "research": null,
+  "build_minutes": 30,
+  "read_minutes": 15,
+  "phase": "done",
+  "error": null,
+  "ideas": [
+    {
+      "key": 0,
+      "id": "a-1",
+      "agent": "a",
+      "lab": "a",
+      "title": "Puddle racing",
+      "what": "something that helps 1.",
+      "why": "because",
+      "words": 8
+    },
+    {
+      "key": 1,
+      "id": "b-1",
+      "agent": "b",
+      "lab": "b",
+      "title": "Window weather station",
+      "what": "something that helps 1.",
+      "why": "because",
+      "words": 8
+    },
+    {
+      "key": 2,
+      "id": "c-1",
+      "agent": "c",
+      "lab": "c",
+      "title": "Indoor treasure map",
+      "what": "something that helps 1.",
+      "why": "because",
+      "words": 8
+    }
+  ],
+  "ballots": {
+    "a": [
+      "c-1",
+      "b-1"
+    ],
+    "b": [
+      "a-1",
+      "c-1"
+    ],
+    "c": [
+      "a-1",
+      "b-1"
+    ]
+  },
+  "votes": {
+    "a": {
+      "1": {
+        "score": 6,
+        "why": "reason 13"
+      },
+      "2": {
+        "score": 6,
+        "why": "reason 14"
+      }
+    },
+    "c": {
+      "0": {
+        "score": 6,
+        "why": "reason 15"
+      },
+      "1": {
+        "score": 6,
+        "why": "reason 16"
+      }
+    },
+    "b": {
+      "0": {
+        "score": 6,
+        "why": "reason 17"
+      },
+      "2": {
+        "score": 6,
+        "why": "reason 18"
+      }
+    }
+  },
+  "ranking": [
+    {
+      "id": "a-1",
+      "agent": "a",
+      "title": "Puddle racing",
+      "words": 8,
+      "mean": 6,
+      "adj": 6,
+      "n": 2,
+      "by": {
+        "c": {
+          "score": 6,
+          "why": "reason 19"
+        },
+        "b": {
+          "score": 6,
+          "why": "reason 20"
+        }
+      }
+    },
+    {
+      "id": "b-1",
+      "agent": "b",
+      "title": "Window weather station",
+      "words": 8,
+      "mean": 6,
+      "adj": 6,
+      "n": 2,
+      "by": {
+        "a": {
+          "score": 6,
+          "why": "reason 21"
+        },
+        "c": {
+          "score": 6,
+          "why": "reason 22"
+        }
+      }
+    },
+    {
+      "id": "c-1",
+      "agent": "c",
+      "title": "Indoor treasure map",
+      "words": 8,
+      "mean": 6,
+      "adj": 6,
+      "n": 2,
+      "by": {
+        "a": {
+          "score": 6,
+          "why": "reason 23"
+        },
+        "b": {
+          "score": 6,
+          "why": "reason 24"
+        }
+      }
+    }
+  ],
+  "winners": [
+    "a-1"
+  ],
+  "tie_at_cut": true,
+  "builds": {
+    "a": {
+      "ok": true,
+      "report": "WHAT I BUILT: a plan, by a (Claude).\nHOW TO SEE IT: open plan-a.md\nNOT DONE: nothing",
+      "files": [
+        {
+          "path": "BRAINSTORM.md",
+          "added": 1,
+          "removed": 0
+        },
+        {
+          "path": "plan-a.md",
+          "added": 1,
+          "removed": 0
+        }
+      ],
+      "folder": "/home/runner/brainstorm/runs/2026-12-13_194908-second-round/build/a",
+      "branch": "brainstorm/a",
+      "commit": "a14bd516bf3b4b84f2ecb76ffab3331fce5ece73"
+    },
+    "c": {
+      "ok": true,
+      "report": "WHAT I BUILT: a plan, by c (Claude).\nHOW TO SEE IT: open plan-c.md\nNOT DONE: nothing",
+      "files": [
+        {
+          "path": "BRAINSTORM.md",
+          "added": 1,
+          "removed": 0
+        },
+        {
+          "path": "plan-c.md",
+          "added": 1,
+          "removed": 0
+        }
+      ],
+      "folder": "/home/runner/brainstorm/runs/2026-12-13_194908-second-round/build/c",
+      "branch": "brainstorm/c",
+      "commit": "3eab6b2481cc8035fed6ac2379732d41d471efda"
+    },
+    "b": {
+      "ok": true,
+      "report": "WHAT I BUILT: a plan, by b (Claude).\nHOW TO SEE IT: open plan-b.md\nNOT DONE: nothing",
+      "files": [
+        {
+          "path": "BRAINSTORM.md",
+          "added": 1,
+          "removed": 0
+        },
+        {
+          "path": "plan-b.md",
+          "added": 1,
+          "removed": 0
+        }
+      ],
+      "folder": "/home/runner/brainstorm/runs/2026-12-13_194908-second-round/build/b",
+      "branch": "brainstorm/b",
+      "commit": "553dcd94100331c9a9a282411918361317981080"
+    }
+  },
+  "dir": "/home/runner/brainstorm/runs/2026-12-13_194908-second-round",
+  "started": "2026-12-13T19:49:08.064Z",
+  "finished": "2026-12-13T19:49:08.422Z",
+  "voter_means": {
+    "c": 6,
+    "b": 6,
+    "a": 6
+  },
+  "review_ballots": {
+    "a": [
+      "c",
+      "b"
+    ],
+    "b": [
+      "c",
+      "a"
+    ],
+    "c": [
+      "a",
+      "b"
+    ]
+  },
+  "final_ballots": {
+    "a": [
+      "c",
+      "b"
+    ],
+    "b": [
+      "a",
+      "c"
+    ],
+    "c": [
+      "a",
+      "b"
+    ]
+  },
+  "final_tie": false
+}

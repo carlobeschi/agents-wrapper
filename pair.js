@@ -18,16 +18,24 @@
 // navigator is asked to sign off ("Next: end"), or says what is still missing.
 // Done means tests pass and both agree.
 //
+// With "feedback": "checkpoints" the navigator never stops the driver. It is
+// an observer: what it says goes into notes.md in the run folder, a shared
+// notes file, and the driver is given the notes it has not read yet only at
+// checkpoints: every `checkpoint_secs` of work (it is paused at its next step
+// after that) and when it finishes a turn. So the driver is not thrown off by
+// constant nudges, and the observer still sees everything as it happens.
+//
 // Config:
 // { "title": "...", "task": "what to build", "starter": "folder copied in (optional)",
 //   "navigator_notes": "requirements only the navigator is told (optional)",
 //   "tests": "folder of hidden tests", "proof": ["node", "--test", "hidden-tests/x.test.js"],
 //   "navigator": "claude", "driver": { "model": "gpt-6-luna" },
-//   "look_secs": 45, "max_looks": 40, "max_rounds": 6, "max_minutes": 40 }
+//   "look_secs": 45, "max_looks": 40, "max_rounds": 6, "max_minutes": 40,
+//   "feedback": "cut-in" (default) or "checkpoints", "checkpoint_secs": 180 }
 // Relative paths are from the config file's folder. Run folder:
 // ~/.agent-dispatch/pairs/<run>/: work/ (the driver's folder), check/ (where
 // the tests run), events.jsonl (raw driver events), timeline.json, episode.md,
-// steps/ (every navigator prompt). Nothing is published from here.
+// steps/ (every navigator prompt), notes.md (checkpoints only). Nothing is published from here.
 
 const crypto = require('crypto');
 const fs     = require('fs');
@@ -83,11 +91,16 @@ const sessionOf = ev => ev.thread_id || ev.session_id || (ev.type === 'session.c
 // ---- Prompts ----
 
 function driverBrief(p, nav) {
+  const notes = p.feedback === 'checkpoints';
   return [
-    `You are the driver in a pair-programming session. ${nav.label}, an AI agent from another lab, is your navigator: it watches what you do as you do it and may cut in at any moment. A person is following along.`,
+    notes
+      ? `You are the builder in a pair-programming session. ${nav.label}, an AI agent from another lab, is the observer: it watches what you do as you do it and writes notes to a shared notes file. You are not interrupted for them: you get the notes you have not read yet at checkpoints, about every ${Math.round(p.checkpoint_secs / 60)} minutes of work and when you finish a turn. A person is following along.`
+      : `You are the driver in a pair-programming session. ${nav.label}, an AI agent from another lab, is your navigator: it watches what you do as you do it and may cut in at any moment. A person is following along.`,
     `Your folder is the current directory. You can edit files and run commands in it; there is no network.`,
     `When you are stuck, or a decision would really benefit from a second opinion, write a line on its own: "HELP: <your question>". The app pauses you, asks ${nav.label}, and brings you its answer. Use it when it helps, not for reassurance.`,
-    `When ${nav.label} cuts in, take it seriously but think for yourself: if it is wrong, say why and carry on.`,
+    notes
+      ? `Take ${nav.label}'s notes seriously but think for yourself: act on what is right, and say briefly why you leave anything you don't act on.`
+      : `When ${nav.label} cuts in, take it seriously but think for yourself: if it is wrong, say why and carry on.`,
     ...(p.navigator_notes ? [`${nav.label} knows requirements that are not in your task below, as a colleague who knows the product would. The hidden tests check them too. Ask when something is unspecified rather than guessing.`] : []),
     `When you think the task is done, check it yourself, then finish your turn with a short summary. Hidden tests will then be run on your work.`,
     '',
@@ -109,19 +122,31 @@ const NAV_RULES = drv => [
   `You can read the files in the folder with your tools, but you cannot change them.`,
 ];
 
-function navPrompt(p, me, drv, timeline, since, why) {
+// The observer's rules when it writes notes instead of cutting in.
+const NOTE_RULES = (drv, p) => [
+  `Your notes go into a shared notes file. ${drv} is not interrupted: it reads the notes it has not seen yet only at checkpoints, about every ${Math.round(p.checkpoint_secs / 60)} minutes of work and when it finishes a turn. So write what will still be useful then, not a running commentary.`,
+  `Write a note only for something that matters: a bug, a wrong approach, a missed requirement, a test it should run. Not for style, and not to praise. Don't repeat a note you already wrote unless ${drv} has gone against it since.`,
+  `If nothing needs noting, reply with exactly "(silent)". Otherwise write the note, one to four sentences, said to ${drv}.`,
+  `You can read the files in the folder with your tools, but you cannot change them.`,
+];
+
+function navPrompt(p, me, drv, timeline, since, why, notes = []) {
   const recent = timeline.slice(since);
   const before = timeline.slice(Math.max(0, since - 12), since);
+  const observer = p.feedback === 'checkpoints';
   return [
-    `You are ${me.label}, the navigator in a pair-programming session. ${drv}, an AI agent from another lab, is the driver: it writes the code and runs the commands. You watch and may cut in at any moment. A person is following along.`,
+    observer
+      ? `You are ${me.label}, the observer in a pair-programming session. ${drv}, an AI agent from another lab, is the builder: it writes the code and runs the commands. You watch as it works and write notes for it. A person is following along.`
+      : `You are ${me.label}, the navigator in a pair-programming session. ${drv}, an AI agent from another lab, is the driver: it writes the code and runs the commands. You watch and may cut in at any moment. A person is following along.`,
     UNATTENDED(drv),
-    ...(why === 'help' ? [`${drv} has asked you for help (the last entry below). Answer it directly, in a few sentences, said to ${drv}.`] : NAV_RULES(drv)),
+    ...(why === 'help' ? [`${drv} has asked you for help (the last entry below). Answer it directly, in a few sentences, said to ${drv}.`] : observer ? NOTE_RULES(drv, p) : NAV_RULES(drv)),
     '',
     '## The task',
     '',
     p.task,
     ...NOTES(p, drv),
     '',
+    ...(observer && notes.length ? ['## Your notes so far', '', ...notes.map(n => `- (${n.read ? `read by ${drv}` : 'not read yet'}) ${n.text}`), ''] : []),
     ...(before.length ? ['## Earlier (you have seen this)', '', ...before.map(entry), ''] : []),
     '## Since your last look',
     '',
@@ -141,7 +166,7 @@ function signOffPrompt(p, me, drv, timeline, proof) {
   ].join('\n');
 }
 
-const WHO = { say: 'driver says', think: 'driver thinks', run: 'driver runs', edit: 'driver edits', plan: 'driver plan', cut: 'navigator cuts in', help: 'driver asks for help', answer: 'navigator answers', check: 'hidden tests', signoff: 'navigator sign-off', error: 'error' };
+const WHO = { note: 'observer notes', checkpoint: 'checkpoint: driver reads the notes', say: 'driver says', think: 'driver thinks', run: 'driver runs', edit: 'driver edits', plan: 'driver plan', cut: 'navigator cuts in', help: 'driver asks for help', answer: 'navigator answers', check: 'hidden tests', signoff: 'navigator sign-off', error: 'error' };
 const entry = e => `[${Math.round(e.at)}s, ${WHO[e.kind] || e.kind}] ${clip(e.text, 2000)}`;
 
 // ---- Running the driver ----
@@ -223,6 +248,22 @@ async function session(p, dir, nav) {
   const add = (kind, text, extra = {}) => { const e = { at: at(), kind, text, ...extra }; timeline.push(e); save(); console.log(`  ${Math.round(e.at)}s ${WHO[kind] || kind}: ${clip(text.split('\n')[0], 100)}`); return e; };
   const drv = 'Codex';
   let looks = 0, seen = 0, sid = null, next = driverBrief(p, nav), result = 'unfinished', looking = false, lastLook = Date.now();
+  // Checkpoints: the observer's notes, read or not, and when the driver last read them.
+  const observer = p.feedback === 'checkpoints', notes = [];
+  let lastCheckpoint = Date.now(), pending = Promise.resolve();
+  const unread = () => notes.filter(n => !n.read);
+  const notesFile = path.join(dir, 'notes.md');
+  const saveNotes = () => fs.writeFileSync(notesFile, `# Notes from ${nav.label}\n\n` + notes.map(n => `## ${Math.round(n.at)}s${n.read ? ` (read at checkpoint ${n.read})` : ''}\n\n${n.text}\n`).join('\n'));
+  let checkpoints = 0;
+  const handOver = () => {
+    const batch = unread();
+    checkpoints++; lastCheckpoint = Date.now();
+    for (const n of batch) n.read = checkpoints;
+    saveNotes();
+    add('checkpoint', `${batch.length} new note${batch.length === 1 ? '' : 's'}`);
+    return `Checkpoint: ${nav.label}'s notes since you last looked (from the shared notes file):\n\n${batch.map(n => `- ${n.text}`).join('\n')}\n\nAct on what is right, say briefly why you leave anything, then carry on with the task.`;
+  };
+  if (observer) saveNotes();
 
   for (let round = 1; round <= p.max_rounds; round++) {
     if (at() > p.max_minutes * 60) { result = 'out of time'; break; }
@@ -233,14 +274,21 @@ async function session(p, dir, nav) {
       if (asked && !help && !cut) { help = asked[1].trim(); turn.stop('help'); return; }
       // The navigator looks after a meaningful step, or when enough time has gone by.
       const due = e.meaningful || Date.now() - lastLook > p.look_secs * 1000;
-      if (due && !looking && looks < p.max_looks && !help && !cut) look(ev);
+      if (due && !looking && looks < p.max_looks && !help && !cut) pending = look(ev);
+      // A checkpoint is due: pause the driver at this step and hand it the unread notes.
+      if (observer && !help && !cut && unread().length && Date.now() - lastCheckpoint >= p.checkpoint_secs * 1000) { cut = 'checkpoint'; turn.stop('checkpoint'); }
     });
     // Runs alongside the driver: the driver keeps working while the navigator thinks.
     async function look() {
       looking = true; looks++; lastLook = Date.now();
       const from = seen; seen = timeline.length;
       try {
-        const said = (await run(dir, `look-${String(looks).padStart(2, '0')}`, nav, navPrompt(p, nav, drv, timeline, from), path.join(dir, 'work'))).trim();
+        const said = (await run(dir, `look-${String(looks).padStart(2, '0')}`, nav, navPrompt(p, nav, drv, timeline, from, 'look', notes), path.join(dir, 'work'))).trim();
+        // An observer never stops the driver: its note waits in the file for the next checkpoint.
+        if (observer) {
+          if (said && !SILENT.test(said)) { notes.push({ at: at(), text: said, read: 0 }); saveNotes(); add('note', said); }
+          return;
+        }
         // A look that comes back after the turn ended is too late to cut in.
         if (said && !SILENT.test(said) && !help && !cut && !ended) { cut = said; add('cut', said); turn.stop('cut'); }
       } catch (e) { add('error', `navigator: ${e.message.split('\n')[0]}`); }
@@ -248,6 +296,8 @@ async function session(p, dir, nav) {
     }
     const r = await turn.done;
     ended = true;
+    // A note being written as the turn ended still makes this checkpoint.
+    if (observer) await pending;
     sid = r.session || sid;
     if (r.code !== 0 && !r.stopped) {
       add('error', `driver: exit ${r.code}${r.error ? ` (${r.error})` : ''}\n${tail(r.err, 600)}`);
@@ -264,6 +314,12 @@ async function session(p, dir, nav) {
       add('answer', answer);
       next = `${nav.label} answers your question:\n\n${answer}\n\nCarry on with the task.`;
       round--; // a pause for help is not a new attempt at the task
+      continue;
+    }
+    if (r.stopped === 'checkpoint' || (observer && !r.stopped && unread().length && looks <= p.max_looks)) {
+      // At a pause, or when the driver says it is done with notes it has not read: the notes first, the tests after.
+      next = handOver();
+      round--;
       continue;
     }
     if (r.stopped === 'cut') {
@@ -292,10 +348,16 @@ async function session(p, dir, nav) {
 function markdown(p, nav, s) {
   const cuts = s.timeline.filter(e => e.kind === 'cut').length, helps = s.timeline.filter(e => e.kind === 'help').length;
   const checks = s.timeline.filter(e => e.kind === 'check');
+  const observer = p.feedback === 'checkpoints';
+  const noted = s.timeline.filter(e => e.kind === 'note').length, cps = s.timeline.filter(e => e.kind === 'checkpoint').length;
   return [
     `# ${p.title || 'The Pair'}`, '',
-    `Driver: Codex ${p.driver.model || '(CLI default)'} · Navigator: ${nav.label} ${nav.model || '(CLI default)'}`, '',
-    `**Result:** ${s.result} · ${Math.round(s.seconds / 60)} min · ${s.looks} navigator looks · ${cuts} cut-ins · ${helps} help requests · test runs: ${checks.map(c => c.pass ? 'pass' : 'fail').join(', ') || 'none'}`, '',
+    observer
+      ? `Builder: Codex ${p.driver.model || '(CLI default)'} · Observer: ${nav.label} ${nav.model || '(CLI default)'} · notes read at checkpoints, every ${p.checkpoint_secs}s and at the end of a turn`
+      : `Driver: Codex ${p.driver.model || '(CLI default)'} · Navigator: ${nav.label} ${nav.model || '(CLI default)'}`, '',
+    observer
+      ? `**Result:** ${s.result} · ${Math.round(s.seconds / 60)} min · ${s.looks} observer looks · ${noted} notes · ${cps} checkpoints · ${helps} help requests · test runs: ${checks.map(c => c.pass ? 'pass' : 'fail').join(', ') || 'none'}`
+      : `**Result:** ${s.result} · ${Math.round(s.seconds / 60)} min · ${s.looks} navigator looks · ${cuts} cut-ins · ${helps} help requests · test runs: ${checks.map(c => c.pass ? 'pass' : 'fail').join(', ') || 'none'}`, '',
     '## Task', '', p.task, '',
     '## Session', '',
     ...s.timeline.filter(e => e.kind !== 'think').map(e => [`**${Math.round(e.at)}s · ${WHO[e.kind] || e.kind}**`, '', /\n/.test(e.text) && ['run', 'check', 'edit'].includes(e.kind) ? '```\n' + e.text + '\n```' : e.text, ''].join('\n')),
@@ -314,6 +376,7 @@ async function main() {
     starter: rel(raw.starter), tests: rel(raw.tests),
     proof: Array.isArray(raw.proof) && raw.proof.length ? raw.proof : null,
     proof_wrap: Array.isArray(raw.proof_wrap) && raw.proof_wrap.length ? raw.proof_wrap : PROOF_WRAP,
+    feedback: raw.feedback === 'checkpoints' ? 'checkpoints' : 'cut-in', checkpoint_secs: raw.checkpoint_secs || 180,
     look_secs: raw.look_secs || 45, max_looks: raw.max_looks || 40, max_rounds: raw.max_rounds || 6, max_minutes: raw.max_minutes || 40,
     driver: { model: 'gpt-6-luna', start: DRIVER_START, resume: DRIVER_RESUME, env: ['OPENAI_API_KEY', 'CODEX_HOME'], ...(raw.driver || {}) },
   };

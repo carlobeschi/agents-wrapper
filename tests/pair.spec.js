@@ -57,6 +57,37 @@ test('a session: help, a cut-in, a resume of the same session, the hidden tests 
   fs.rmSync(home, { recursive: true, force: true });
 });
 
+test('checkpoints: the observer writes notes to a shared file, the builder gets them only at a checkpoint', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pair-home-'));
+  fs.writeFileSync(path.join(home, 'agents.json'), JSON.stringify({ agents: [
+    { id: 'claude', label: 'Navi', headless: ['sh', path.join(FIX, 'nav.sh')], stdin: true },
+  ] }));
+  const cfg = path.join(home, 'pair.json');
+  fs.writeFileSync(cfg, JSON.stringify({
+    task: 'Write 42 to answer.txt.', tests: path.join(FIX, 'hidden'), feedback: 'checkpoints', checkpoint_secs: 1,
+    proof: ['sh', '-c', 'test "$(cat answer.txt)" = 42'], proof_wrap: ['env'], look_secs: 999,
+    driver: { model: '', start: ['node', path.join(FIX, 'fake-builder.js'), '-'], resume: ['node', path.join(FIX, 'fake-builder.js'), 'resume', '{session}', '-'] },
+  }));
+  const out = execFileSync('node', [path.join(__dirname, '..', 'pair.js'), cfg], {
+    env: { ...process.env, AGENT_DISPATCH_HOME: home, AGENT_DISPATCH_RETRY_MS: '0' }, encoding: 'utf8', timeout: 25000,
+  });
+  expect(out).toContain('done: tests pass and both agree');
+  const dir = path.join(home, 'pairs', fs.readdirSync(path.join(home, 'pairs'))[0]);
+  const kinds = JSON.parse(fs.readFileSync(path.join(dir, 'timeline.json'), 'utf8')).timeline.map(e => e.kind);
+  // The note does not stop the builder: it keeps working until the checkpoint falls due.
+  expect(kinds).toEqual(['edit', 'note', 'say', 'checkpoint', 'edit', 'say', 'check', 'signoff']);
+  const prompts = fs.readFileSync(path.join(dir, 'driver-prompts.txt'), 'utf8');
+  expect(prompts.match(/^--- .*$/gm)).toEqual(['--- start', '--- resume th-9']);
+  expect(prompts).toContain('Navi, an AI agent from another lab, is the observer');
+  expect(prompts).toContain("Checkpoint: Navi's notes since you last looked (from the shared notes file):\n\n- That says 41; the task wants 42.");
+  expect(fs.readFileSync(path.join(dir, 'notes.md'), 'utf8')).toMatch(/\(read at checkpoint 1\)\n\nThat says 41; the task wants 42\./);
+  const steps = fs.readdirSync(path.join(dir, 'steps')).filter(f => f.endsWith('.prompt.md'));
+  expect(fs.readFileSync(path.join(dir, 'steps', steps.sort()[0]), 'utf8')).toContain('reads the notes it has not seen yet only at checkpoints');
+  const md = fs.readFileSync(path.join(dir, 'episode.md'), 'utf8');
+  expect(md).toContain('1 notes · 1 checkpoints · 0 help requests · test runs: pass');
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
 test('a driver command that loosens the sandbox is refused', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pair-home-'));
   fs.writeFileSync(path.join(home, 'agents.json'), JSON.stringify({ agents: [{ id: 'claude', label: 'N', headless: ['true'] }] }));
