@@ -21,6 +21,6 @@ The rule that applies to all of them: a claim about how models behave needs at l
 | Bench | One fixed table of ways of working (rows) by tasks (columns), run again and again; each cell records what happened first and a score second. Not a leaderboard. | `bench.js`; `examples/bench/` | bench notes in `room/plan-next.md` |
 | Ideate | Asked alone, what ways of working together do agents propose that are not copied from people? | `ideate.js`; `examples/ideate/` | `room/collab-modes.md` |
 
-Shows (The Motion, The Trap, Twelve Shapes, stories) are described in the README; the Trap "who wrote the rules?" test (`trap-rules.js`, `trap-series.js`) is logged in `lab/experiments.md`.
+Shows (The Motion, The Trap, Twelve Shapes, stories) are described in the [shows manual](shows/README.md); the Trap "who wrote the rules?" test (`trap-rules.js`, `trap-series.js`) is logged in `lab/experiments.md`.
 
 When a change alters what a study measures, say so in the commit message with the study number, and update the design file or the log in the shared folder.
